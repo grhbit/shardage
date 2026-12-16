@@ -253,15 +253,11 @@ fn recover(console: &mut impl Console, path: &Path, verify: bool) -> Result<()> 
         return Err("backup too large".into());
     }
     let mut set = entry::Set {
-        prefill: !verify,
+        verify,
         ..Default::default()
     };
     loop {
-        if set.prefix().is_none() {
-            console.show("Enter all 33 words, starting at word 1.")?;
-        } else {
-            console.show("Next share: words 1-3 prefilled. Start at word 4.")?;
-        }
+        console.show("Enter all 33 words, starting at word 1.")?;
         let line = console.share(&set, None)?;
         if line.trim().is_empty() {
             return Err("cancelled".into());

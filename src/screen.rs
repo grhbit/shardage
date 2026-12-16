@@ -249,10 +249,10 @@ pub fn input(
             } else {
                 "SPOT CHECK  /  4 random words from paper"
             }
-        } else if !set.prefill {
+        } else if set.verify {
             "VERIFY  /  Enter all 33 words"
         } else {
-            "RECOVER  /  Enter a share"
+            "RECOVER  /  Enter all 33 words"
         };
         write!(out, "  SLIP-39    {title}\r\n\r\n")?;
         write!(
@@ -266,14 +266,9 @@ pub fn input(
             write!(out, "  {reason}\r\n")?;
         }
         if !set.lines.is_empty() {
-            let hint = if set.prefill {
-                "Words 1-3 prefilled. Start at word 4."
-            } else {
-                "Verify all 33 words. Start at word 1."
-            };
             write!(
                 out,
-                "  Accepted {}/{}   {hint}\r\n",
+                "  Accepted {}/{}   Start at word 1.\r\n",
                 set.lines.len(),
                 set.threshold
             )?;

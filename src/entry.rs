@@ -26,16 +26,9 @@ fn word(prefix: &str) -> Option<&'static str> {
 pub(super) struct Set {
     pub lines: Vec<Mnemonic>,
     pub threshold: usize,
-    pub prefill: bool,
+    pub verify: bool,
 }
 impl Set {
-    pub fn prefix(&self) -> Option<&str> {
-        self.lines
-            .first()
-            .filter(|_| self.prefill)
-            .map(|s| s.as_str())
-    }
-
     fn check_header(&self, words: &[&str]) -> std::result::Result<(), (&'static str, usize)> {
         if let Some(first) = self.lines.first() {
             if !first
@@ -87,12 +80,6 @@ pub(super) fn read(
     let mut selected = Zeroizing::new([0u16; 33]);
     let total = expected.map_or(33, |check| check.positions.len());
     let mut pos = 0;
-    if let Some(first) = set.prefix() {
-        for w in first.split_whitespace().take(3) {
-            selected[pos] = wordlist().binary_search(&w).map_err(|_| "invalid prefix")? as u16;
-            pos += 1;
-        }
-    }
     let mut prefix = Mnemonic::new(String::with_capacity(9));
     let mut message = "";
     let mut out = io::stderr().lock();

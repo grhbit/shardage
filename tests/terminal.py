@@ -176,8 +176,9 @@ def recover(path, sheets, early):
     app = Session("open", path)
     app.until(b"01/33")
     app.line(b" ".join(sheets[1]))
-    app.until(b"04/33")
-    app.line(b" ".join(sheets[2][3:]))
+    app.until(b"Accepted 1/2")
+    app.until(b"01/33")
+    app.line(b" ".join(sheets[2]))
     app.until(b"|" + TEXT + b"|")
     app.send(b"\x1bOR")  # F3
     app.until(TEXT.hex(" ").encode())

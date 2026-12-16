@@ -78,9 +78,8 @@ Type until one word matches, then press Space, Enter or Tab. For example,
 prefix and suggestions are visible. Backspace only deletes letters in the current word.
 With an empty word, press Left to re-enter the previous word. Esc cancels. Master passphrase input stays hidden.
 
-During recovery, the first four words give a provisional threshold. After
-a valid checksum, only `open` fills words 1–3 of subsequent shares.
-Start the next sheet at word 4 for `open`, or word 1 for `verify`. A duplicate is rejected at word 4.
+For both `open` and `verify`, enter all 33 words of each share starting at word 1.
+The first four words give a provisional threshold. A duplicate is rejected at word 4.
 If a checksum fails, retry only that sheet. Use sheets from the same set.
 If the first sheet was from another set, cancel and start again.
 

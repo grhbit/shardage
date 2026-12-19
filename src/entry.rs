@@ -59,12 +59,15 @@ impl Set {
 
     pub fn accept(&mut self, mut line: Mnemonic) -> slip39::Result<()> {
         line.make_ascii_lowercase();
-        if line.split_whitespace().count() != 33 {
+        let mut words = line.split_whitespace();
+        let mut header = [""; 4];
+        for slot in &mut header {
+            *slot = words.next().ok_or("Expected 33 words")?;
+        }
+        if words.count() != 33 - header.len() {
             return Err("Expected 33 words");
         }
         let required = slip39::single_group_threshold(&line)?;
-        let mut words = line.split_whitespace();
-        let header: [&str; 4] = std::array::from_fn(|_| words.next().unwrap());
         self.check_header(&header).map_err(|(reason, _)| reason)?;
         self.threshold = required.into();
         self.lines.push(line);
@@ -180,7 +183,9 @@ pub(super) fn read(
                     prefix.clear();
                     continue;
                 }
-                selected[pos] = wordlist().binary_search(&full).unwrap() as u16;
+                selected[pos] = wordlist()
+                    .binary_search(&full)
+                    .map_err(|_| "unknown word")? as u16;
                 prefix.clear();
                 if pos == 3 && expected.is_none() {
                     let header: [&str; 4] =

@@ -28,6 +28,23 @@ serde_json = "1"
 rustix = { version = "1", features = ["termios", "fs", "process"] }
 signal-hook = { version = "0.3", default-features = false }
 
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+mem_forget = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+
+[profile.release]
+strip = "symbols"
+lto = "fat"
+codegen-units = 1
+overflow-checks = true
+
 [profile.test.package.scrypt]
 opt-level = 3
 

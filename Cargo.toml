@@ -10,23 +10,23 @@ publish = false
 name = "slip39"
 
 [dependencies]
-zeroize = "1.9.2"
+zeroize = "1"
 getrandom = "0.4"
-hmac = "0.12"
-pbkdf2 = "0.12"
-sha2 = "0.10"
-subtle = "2.6"
+hmac = "0.13"
+pbkdf2 = "0.13"
+sha2 = "0.11"
+subtle = "2"
 hex = "0.4"
 age = { version = "0.13", default-features = false }
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows", "bracketed-paste"] }
-tempfile = "3.27"
+tempfile = "3"
 
 [dev-dependencies]
 serde_json = "1"
 
 [target."cfg(unix)".dependencies]
 rustix = { version = "1", features = ["termios", "fs", "process"] }
-signal-hook = { version = "0.3.18", default-features = false }
+signal-hook = { version = "0.3", default-features = false }
 
 [profile.test.package.scrypt]
 opt-level = 3

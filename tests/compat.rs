@@ -55,7 +55,13 @@ fn excess_and_corrupt_shares() {
     let lines = [a[0].as_str(), a[1].as_str(), a[2].as_str()];
     assert!(combine(&lines, b"").is_err());
     assert!(combine(&[lines[0], lines[1], groups[1][0].as_str()], b"").is_err());
-    assert!(combine(&[&format!("unknownword {}", lines[0]), lines[1]], b"").is_err());
+    assert!(
+        combine(
+            &[format!("unknownword {}", lines[0]).as_str(), lines[1]],
+            b""
+        )
+        .is_err()
+    );
 }
 
 #[test]

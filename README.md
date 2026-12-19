@@ -7,6 +7,8 @@ The CLI is named `shardage`. The internal Rust library remains `slip39`.
 
 ## Build
 
+Minimum supported Rust version (MSRV): 1.89.
+
 ```sh
 cargo build --release --locked
 cargo test --release --locked
@@ -175,6 +177,10 @@ The underlying Rust library still provides grouped split and combine, including
 legacy recovery. It accepts even lengths from 16 to 64 bytes. Use at least
 128 bits of entropy. The library defaults to a recovery exponent limit of 5.
 An incorrect SLIP-39 passphrase alone is not detected.
+
+## License
+
+Shardage is licensed under the [MIT License](LICENSE).
 
 The [word list](https://github.com/trezor/python-shamir-mnemonic/blob/master/shamir_mnemonic/wordlist.txt)
 and [test vectors](https://github.com/trezor/python-shamir-mnemonic/blob/master/vectors.json)

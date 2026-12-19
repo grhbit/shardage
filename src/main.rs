@@ -415,7 +415,31 @@ fn run() -> Result<()> {
     }
 }
 
+#[cfg(unix)]
+fn suppress_core_dumps() {
+    use rustix::process::{Resource, Rlimit, setrlimit};
+
+    // Best effort: keep recovery available even under restrictive policies.
+    let _ = setrlimit(
+        Resource::Core,
+        Rlimit {
+            current: Some(0),
+            maximum: Some(0),
+        },
+    );
+
+    // Linux ignores RLIMIT_CORE for dumps piped to a handler.
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::process::{DumpableBehavior, set_dumpable_behavior};
+        let _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
+    }
+}
+
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    suppress_core_dumps();
+
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

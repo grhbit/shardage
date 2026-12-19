@@ -127,6 +127,10 @@ If the first sheet was from another set, cancel and start again.
 
 The CLI uses terminal input and stderr for prompts and display. It rejects
 redirected stdin or stderr. No secrets are required in command arguments.
+At startup the Unix CLI tries to set both core file size limits to zero.
+On Linux it also disables process dumpability if permitted. These measures
+are independent and failures do not prevent recovery.
+
 Memory wiping is best effort. Terminal history, swap, dumps, library buffers
 and transient copies cannot be guaranteed clean.
 

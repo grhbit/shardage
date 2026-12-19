@@ -124,10 +124,7 @@ pub fn password(prompt: &str) -> Result<Mnemonic> {
                 KeyCode::Char('c' | 'd') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                     return Err("cancelled".into());
                 }
-                KeyCode::Enter => {
-                    super::validate(&text)?;
-                    return Ok(text);
-                }
+                KeyCode::Enter => return Ok(text),
                 KeyCode::Backspace => {
                     text.pop();
                 }

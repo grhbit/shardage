@@ -60,6 +60,7 @@ Each share encodes K but does not record N.
    file. If sealing fails, discard the new set and retry with a fresh filename.
 2. **verify** asks for K different shares and the original master passphrase.
    Enter all 33 words for each share, including the first three.
+   A blank or incorrect passphrase prompts you again without repeating the shares. Esc cancels.
    It checks the saved file without displaying its contents. Verify from paper before relying on the backup.
    Repeat with different combinations to cover every sheet. Store the sheets in separate locations.
    Label them with the matching backup version. A new seal creates a fresh

@@ -285,9 +285,16 @@ fn recover(console: &mut impl Console, path: &Path, verify: bool) -> Result<()> 
     drop(key);
     screen::check_cancelled()?;
     if verify {
-        let expected = console.ask("Original master passphrase: ")?;
-        check(recovered.as_bytes(), expected.as_bytes())?;
-        console.show("Verified. Passphrase matches.")
+        loop {
+            let expected = console.ask("Original master passphrase: ")?;
+            if expected.trim().is_empty() {
+                continue;
+            }
+            if bool::from(recovered.as_bytes().ct_eq(expected.as_bytes())) {
+                return console.show("Verified. Passphrase matches.");
+            }
+            console.show("Passphrase mismatch. Try again or press Esc to cancel.")?;
+        }
     } else {
         console.reveal(&recovered)
     }
@@ -443,12 +450,12 @@ mod tests {
         assert_eq!(shares.len(), 3);
         user.printed.clear();
         let pair = || [shares[2].clone(), shares[0].clone()];
-        for expected in [TEXT, "wrong"] {
-            user.answers.extend(pair());
-            user.answers.push_back(expected.into());
-            assert_eq!(recover(&mut user, &path, true).is_ok(), expected == TEXT);
-            assert!(user.printed.iter().all(|line| !line.contains(TEXT)));
-        }
+        user.answers.extend(pair());
+        user.answers
+            .extend([String::new(), "wrong".into(), TEXT.into()]);
+        recover(&mut user, &path, true)?;
+        assert!(user.answers.is_empty());
+        assert!(user.printed.iter().all(|line| !line.contains(TEXT)));
         user.answers.extend(pair());
         recover(&mut user, &path, false)?;
         assert_eq!(user.printed.last().unwrap(), TEXT);

@@ -169,6 +169,12 @@ def recover(path, sheets, early):
         app.line(TEXT)
     assert TEXT not in app.until(b"Original master passphrase: ")
     if not early:
+        app.line(b"")
+        app.until(b"Original master passphrase: ")
+        partial = TEXT[:7]
+        app.line(partial)
+        assert partial not in app.until(b"Passphrase mismatch.")
+        app.until(b"Original master passphrase: ")
         app.line(TEXT)
     assert TEXT not in app.until(b"Verified.")
     app.finish()

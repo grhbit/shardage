@@ -1372,6 +1372,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "shardage"
+version = "0.1.0"
+dependencies = [
+ "age",
+ "crossterm",
+ "getrandom",
+ "hex",
+ "hmac 0.12.1",
+ "pbkdf2 0.12.2",
+ "rustix",
+ "serde_json",
+ "sha2 0.10.9",
+ "signal-hook",
+ "subtle",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "signal-hook"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1407,25 +1426,6 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
-
-[[package]]
-name = "slip39"
-version = "0.1.0"
-dependencies = [
- "age",
- "crossterm",
- "getrandom",
- "hex",
- "hmac 0.12.1",
- "pbkdf2 0.12.2",
- "rustix",
- "serde_json",
- "sha2 0.10.9",
- "signal-hook",
- "subtle",
- "tempfile",
- "zeroize",
-]
 
 [[package]]
 name = "smallvec"

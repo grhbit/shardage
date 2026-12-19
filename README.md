@@ -1,7 +1,9 @@
-# slip39
+# shardage
 
-Personal offline backup for one master passphrase. Keep the database and
+Offline passphrase recovery with age and SLIP-39. Keep the database and
 its independent key file backed up separately. Neither is included here.
+
+The CLI is named `shardage`. The internal Rust library remains `slip39`.
 
 ## Build
 
@@ -28,9 +30,9 @@ who obtains the encrypted file and a quorum of shares can recover the text.
 Use a disposable sample before entrusting real data to this unaudited tool.
 
 ```sh
-target/release/slip39 seal master.age
-target/release/slip39 verify master.age
-target/release/slip39 open master.age
+target/release/shardage seal master.age
+target/release/shardage verify master.age
+target/release/shardage open master.age
 ```
 
 ### Sheet menu
@@ -68,7 +70,7 @@ select a sheet with Up/Down or type its number. You can revisit sheets in any or
   Ctrl+C remains an immediate abort.
 
 The default is 2 of 3. To issue five sheets and require any three, run
-`target/release/slip39 seal master.age 3/5` instead. Use 2 ≤ K ≤ N ≤ 16.
+`target/release/shardage seal master.age 3/5` instead. Use 2 ≤ K ≤ N ≤ 16.
 Label each sheet with the filename, version and K/N.
 Each share encodes K but does not record N.
 
@@ -102,7 +104,7 @@ Each share encodes K but does not record N.
 
 ### Reconstruct or issue a sheet
 
-Run `target/release/slip39 derive` and enter K intact sheets from one group.
+Run `target/release/shardage derive` and enter K intact sheets from one group.
 The first sheet supplies K. Choose any available number (1–16). Copy
 and optionally check as many sheets as needed in the same session. No file or passphrase is needed.
 Use `verify` with the saved file and K−1 other sheets afterwards.
@@ -122,9 +124,9 @@ Use only file paths in arguments. Paths may
 appear in shell history or process listings. Never pass the words themselves.
 
 ```sh
-slip39 open master.age -s usb/share.txt
-slip39 verify master.age --share first.txt -s second.txt
-slip39 derive -s first.txt
+shardage open master.age -s usb/share.txt
+shardage verify master.age --share first.txt -s second.txt
+shardage derive -s first.txt
 ```
 
 The CLI validates files in order and prompts for any remaining shares.

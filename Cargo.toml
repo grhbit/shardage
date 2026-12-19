@@ -1,7 +1,11 @@
 [package]
-name = "slip39"
+name = "shardage"
 version = "0.1.0"
 edition = "2024"
+publish = false
+
+[lib]
+name = "slip39"
 
 [dependencies]
 zeroize = "1.9.2"

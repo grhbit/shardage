@@ -206,7 +206,7 @@ pub(super) fn export(
             if visible {
                 write!(
                     out,
-                    "SLIP-39    REVIEW SHEET {index}\r\n\r\nAbsolute destination:\r\n{display}\r\n\r\nNew file only   |   33 words   |   Plaintext\r\nThis file remains even if you cancel later.\r\n\r\n[N] Edit path   [Esc] Back\r\nWrite plaintext sheet {index}? [y/N]"
+                    "SHARDAGE    REVIEW SHEET {index}\r\n\r\nAbsolute destination:\r\n{display}\r\n\r\nNew file only   |   33 words   |   Plaintext\r\nThis file remains even if you cancel later.\r\n\r\n[N] Edit path   [Esc] Back\r\nWrite plaintext sheet {index}? [y/N]"
                 )?;
             } else {
                 write!(
@@ -217,7 +217,7 @@ pub(super) fn export(
         } else {
             write!(
                 out,
-                "SLIP-39    SAVE SHEET {index}\r\n\r\nPlaintext. Keep separate from other sheets.\r\n\r\nDestination filename (literal path):\r\n{path}\r\n\r\n[Enter] Review   [Ctrl+U] Clear   [Esc] Back\r\n{error}"
+                "SHARDAGE    SAVE SHEET {index}\r\n\r\nPlaintext. Keep separate from other sheets.\r\n\r\nDestination filename (literal path):\r\n{path}\r\n\r\n[Enter] Review   [Ctrl+U] Clear   [Esc] Back\r\n{error}"
             )?;
         }
         out.flush()?;
@@ -319,7 +319,7 @@ pub(super) fn menu(
         let fits = width >= 54 && height >= 19;
         if fits {
             let title = if sealing { "SEAL" } else { "DERIVE" };
-            write!(out, "  SLIP-39   {title}    Threshold {threshold}\r\n\r\n")?;
+            write!(out, "  SHARDAGE   {title}    Threshold {threshold}\r\n\r\n")?;
             for col in 0..status.len().div_ceil(8) {
                 execute!(out, MoveTo(col as u16 * 26, 2))?;
                 write!(
@@ -518,7 +518,7 @@ fn show_sheet(screen: &Screen, share: &str, index: usize, count: Option<u8>) -> 
             let x = (width - 50) / 2;
             let y = (height - 19) / 2;
             execute!(out, MoveTo(x, y), Ink(Color::Cyan))?;
-            write!(out, "SLIP-39    COPY TO PAPER")?;
+            write!(out, "SHARDAGE    COPY TO PAPER")?;
             execute!(out, ResetColor, MoveTo(x, y + 2))?;
             write!(out, "Sheet {index}")?;
             if let Some(n) = count {
@@ -576,7 +576,7 @@ pub fn input(
         } else {
             "RECOVER  /  Enter all 33 words"
         };
-        write!(out, "  SLIP-39    {title}\r\n\r\n")?;
+        write!(out, "  SHARDAGE    {title}\r\n\r\n")?;
         write!(
             out,
             "  Space/Enter accepts    Esc backs out\r\n  Backspace deletes    Left goes back when empty\r\n"

@@ -15,11 +15,11 @@ use std::{
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-const HELP: &str = "slip39 seal FILE [K/N]  Back up one passphrase (default 2/3)
+const HELP: &str = "shardage seal FILE [K/N]  Back up one passphrase (default 2/3)
   Choose a 4-word or 33-word check per sheet with F2.
-slip39 verify FILE [-s PATH]...   Test shares against the original passphrase without revealing it
-slip39 derive [-s PATH]...        Reconstruct or issue a sheet (1-16)
-slip39 open FILE [-s PATH]...     Reveal the recovered passphrase on this terminal
+shardage verify FILE [-s PATH]...   Test shares against the original passphrase without revealing it
+shardage derive [-s PATH]...        Reconstruct or issue a sheet (1-16)
+shardage open FILE [-s PATH]...     Reveal the recovered passphrase on this terminal
 
   -s, --share PATH   Read one 33-word share per file; enter remaining shares manually.
 
@@ -501,7 +501,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("slip39: {e}");
+            eprintln!("shardage: {e}");
             ExitCode::FAILURE
         }
     }
@@ -585,7 +585,8 @@ mod tests {
     #[test]
     fn backup_lifecycle() -> Result<()> {
         const TEXT: &str = "  테스트, sample phrase!  ";
-        let path = std::env::temp_dir().join(format!("slip39-{:x}.age", getrandom::u64().unwrap()));
+        let path =
+            std::env::temp_dir().join(format!("shardage-{:x}.age", getrandom::u64().unwrap()));
         let mut user = Script::default();
         user.answers.extend([TEXT.into(), "different".into()]);
         assert!(seal(&mut user, &path, (2, 3)).is_err());

@@ -10,7 +10,7 @@ import termios
 import time
 from pathlib import Path
 
-EXE = str(Path(__file__).resolve().parents[1] / "target/release/slip39")
+EXE = str(Path(__file__).resolve().parents[1] / "target/release/shardage")
 TEXT = "  Hello 세상!  ".encode()
 
 
@@ -263,7 +263,7 @@ def test_interrupts(directory):
 
 def test_missing_parent(directory):
     app = Session("seal", os.path.join(directory, "missing", "test.age"))
-    output = app.until(b"slip39:")
+    output = app.until(b"shardage:")
     assert b"Master passphrase:" not in output
     app.finish(False)
 

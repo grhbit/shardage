@@ -3,7 +3,7 @@ use std::process::Command;
 #[test]
 fn help_and_private_terminal_requirement() {
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_slip39"))
+        Command::new(env!("CARGO_BIN_EXE_shardage"))
             .args(args)
             .output()
             .unwrap()
@@ -12,7 +12,7 @@ fn help_and_private_terminal_requirement() {
     assert!(help.status.success());
     let help = String::from_utf8(help.stdout).unwrap();
     for cmd in ["seal", "open", "verify", "derive"] {
-        assert!(help.contains(cmd));
+        assert!(help.contains(&format!("shardage {cmd}")));
         let result = run(&[cmd, "unused.age"]);
         assert!(!result.status.success());
         assert!(result.stdout.is_empty());

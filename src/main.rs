@@ -316,6 +316,9 @@ fn load_share(path: &Path) -> Result<Mnemonic> {
     if text.len() > MAX_FILE {
         return Err("share file too large".into());
     }
+    if text.starts_with('\u{feff}') {
+        text.remove(0);
+    }
     Ok(text)
 }
 
@@ -380,7 +383,8 @@ fn derive(console: &mut impl Console, paths: &[PathBuf]) -> Result<()> {
 }
 
 fn recover(console: &mut impl Console, path: &Path, verify: bool, paths: &[PathBuf]) -> Result<()> {
-    let mut ciphertext = Vec::new();
+    // A swapped file argument can put a plaintext share in this buffer.
+    let mut ciphertext = Bytes::new(Vec::with_capacity(MAX_FILE + 1));
     File::open(path)?
         .take((MAX_FILE + 1) as u64)
         .read_to_end(&mut ciphertext)?;

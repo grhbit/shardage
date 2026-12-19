@@ -170,7 +170,10 @@ def test_exports(directory):
     app.send(F3)
     app.finish()
     assert restored.read_bytes() == paths[2].read_bytes()
-    app = Session("verify", backup, "-s", paths[0], "--share", restored)
+    bom = b"\xef\xbb\xbf"
+    with_bom = Path(directory) / "bom.txt"
+    with_bom.write_bytes(bom + paths[0].read_bytes())
+    app = Session("verify", backup, "-s", with_bom, "--share", restored)
     app.until(b"Original master passphrase: ")
     app.line(TEXT)
     app.until(b"Verified.")
@@ -184,6 +187,8 @@ def test_exports(directory):
     app.line(b"")
     app.finish()
 
+    embedded = Path(directory) / "embedded.txt"
+    embedded.write_bytes(paths[0].read_bytes().replace(b" ", b" " + bom, 1))
     invalid = Path(directory) / "bad.txt"
     invalid.write_text("private-word " * 33)
     big = Path(directory) / "big.txt"
@@ -193,6 +198,7 @@ def test_exports(directory):
     for args, marker in [
         (["-s", paths[0], "-s", paths[0]], b"Duplicate share"),
         (["-s", paths[0], "-s", paths[1], "-s", restored], b"Too many share files"),
+        (["-s", embedded], b"unknown mnemonic word"),
         (["--share", invalid], b"unknown mnemonic word"),
         (["-s", big], b"share file too large"),
         (["-s", fifo], b"expected a regular file"),

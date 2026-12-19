@@ -117,7 +117,8 @@ If a sheet may have leaked, create a fresh backup instead.
 
 Use `-s PATH` or `--share PATH` once per file on Unix or Windows.
 Each regular UTF-8 file must contain one share of 33 full words separated
-by whitespace (8 KiB maximum). Use only file paths in arguments. Paths may
+by whitespace (8 KiB maximum, including an optional leading UTF-8 BOM).
+Use only file paths in arguments. Paths may
 appear in shell history or process listings. Never pass the words themselves.
 
 ```sh

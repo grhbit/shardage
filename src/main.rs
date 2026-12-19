@@ -9,7 +9,7 @@ use slip39::{Bytes, Mnemonic};
 use std::{
     fs::File,
     io::{self, IsTerminal, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 use subtle::ConstantTimeEq;
@@ -17,9 +17,11 @@ use zeroize::Zeroizing;
 
 const HELP: &str = "slip39 seal FILE [K/N]  Back up one passphrase (default 2/3)
   Choose a 4-word or 33-word check per sheet with F2.
-slip39 verify FILE   Test shares against the original passphrase without revealing it
-slip39 derive        Reconstruct or issue a sheet (1-16)
-slip39 open FILE     Reveal the recovered passphrase on this terminal
+slip39 verify FILE [-s PATH]...   Test shares against the original passphrase without revealing it
+slip39 derive [-s PATH]...        Reconstruct or issue a sheet (1-16)
+slip39 open FILE [-s PATH]...     Reveal the recovered passphrase on this terminal
+
+  -s, --share PATH   Read one 33-word share per file; enter remaining shares manually.
 
 Use a private terminal. Disable recording and terminal logging.
 Type until one word matches, then press Space. Recovery detects the threshold. No files are overwritten.";
@@ -296,7 +298,51 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()>
     })
 }
 
-fn read_shares(console: &mut impl Console, mut set: entry::Set) -> Result<entry::Set> {
+fn load_share(path: &Path) -> Result<Mnemonic> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Opening a FIFO must not block before the file type check.
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err("expected a regular file".into());
+    }
+    let mut text = Mnemonic::new(String::with_capacity(MAX_FILE + 1));
+    file.take(MAX_FILE as u64 + 1).read_to_string(&mut text)?;
+    if text.len() > MAX_FILE {
+        return Err("share file too large".into());
+    }
+    Ok(text)
+}
+
+fn read_shares(
+    console: &mut impl Console,
+    mut set: entry::Set,
+    paths: &[PathBuf],
+) -> Result<entry::Set> {
+    for (i, path) in paths.iter().enumerate() {
+        screen::check_cancelled()?;
+        let line = load_share(path).map_err(|e| format!("Share file {}: {e}", i + 1))?;
+        set.accept(line)
+            .map_err(|e| format!("Share file {}: {e}", i + 1))?;
+        if paths.len() > set.threshold {
+            return Err(format!("Too many share files. Supply at most {}.", set.threshold).into());
+        }
+    }
+    if !paths.is_empty() {
+        console.show(&format!(
+            "Loaded {}/{} required shares.",
+            paths.len(),
+            set.threshold
+        ))?;
+        if paths.len() == set.threshold {
+            return Ok(set);
+        }
+    }
     loop {
         console.show("Enter all 33 words, starting at word 1.")?;
         let line = console.share(&set, None)?;
@@ -320,8 +366,8 @@ fn read_shares(console: &mut impl Console, mut set: entry::Set) -> Result<entry:
     }
 }
 
-fn derive(console: &mut impl Console) -> Result<()> {
-    let set = read_shares(console, entry::Set::default())?;
+fn derive(console: &mut impl Console, paths: &[PathBuf]) -> Result<()> {
+    let set = read_shares(console, entry::Set::default(), paths)?;
     let lines: Vec<_> = set.lines.iter().map(|s| s.as_str()).collect();
     let mut status = vec![Status::default(); 16];
     for line in &lines {
@@ -333,7 +379,7 @@ fn derive(console: &mut impl Console) -> Result<()> {
     Ok(())
 }
 
-fn recover(console: &mut impl Console, path: &Path, verify: bool) -> Result<()> {
+fn recover(console: &mut impl Console, path: &Path, verify: bool, paths: &[PathBuf]) -> Result<()> {
     let mut ciphertext = Vec::new();
     File::open(path)?
         .take((MAX_FILE + 1) as u64)
@@ -347,6 +393,7 @@ fn recover(console: &mut impl Console, path: &Path, verify: bool) -> Result<()> 
             verify,
             ..Default::default()
         },
+        paths,
     )?;
     let lines: Vec<_> = set.lines.iter().map(|s| s.as_str()).collect();
     let key = slip39::combine(&lines, b"")?;
@@ -387,17 +434,20 @@ fn run() -> Result<()> {
             "use a private interactive terminal without input or stderr redirection".into(),
         );
     }
-    if command == "derive" {
-        if args.next().is_some() {
-            return Err(HELP.into());
-        }
-        let _session = screen::Session::start()?;
-        return derive(&mut Terminal::default());
-    }
+    let mut shares = Vec::new();
     let mut file = None;
     let mut scheme = None;
-    for arg in args {
-        if arg.as_encoded_bytes().starts_with(b"--") {
+    while let Some(arg) = args.next() {
+        if arg == "-s" || arg == "--share" {
+            if command == "seal" || shares.len() == 16 {
+                return Err(HELP.into());
+            }
+            let path = args
+                .next()
+                .filter(|p| !p.is_empty() && !p.as_encoded_bytes().starts_with(b"-"))
+                .ok_or("expected a file path after --share")?;
+            shares.push(PathBuf::from(path));
+        } else if command == "derive" || arg.as_encoded_bytes().starts_with(b"--") {
             return Err(HELP.into());
         } else if file.is_none() {
             file = Some(arg);
@@ -407,11 +457,15 @@ fn run() -> Result<()> {
             return Err(HELP.into());
         }
     }
+    if command == "derive" {
+        let _session = screen::Session::start()?;
+        return derive(&mut Terminal::default(), &shares);
+    }
     let path = Path::new(file.as_deref().ok_or(HELP)?);
     let _session = screen::Session::start()?;
     match command {
         "seal" => seal(&mut Terminal::default(), path, scheme.unwrap_or((2, 3))),
-        _ => recover(&mut Terminal::default(), path, command == "verify"),
+        _ => recover(&mut Terminal::default(), path, command == "verify", &shares),
     }
 }
 
@@ -554,20 +608,20 @@ mod tests {
         user.answers.extend(pair());
         user.answers
             .extend([String::new(), "wrong".into(), TEXT.into()]);
-        recover(&mut user, &path, true)?;
+        recover(&mut user, &path, true, &[])?;
         assert!(user.answers.is_empty());
         assert!(user.printed.iter().all(|line| !line.contains(TEXT)));
         user.answers.extend(pair());
-        recover(&mut user, &path, false)?;
+        recover(&mut user, &path, false, &[])?;
         assert_eq!(user.printed.last().unwrap(), TEXT);
         user.printed.clear();
         user.answers
             .extend([shares[1].clone(), shares[1].clone(), String::new()]);
-        assert!(recover(&mut user, &path, false).is_err());
+        assert!(recover(&mut user, &path, false, &[]).is_err());
         *file.last_mut().unwrap() ^= 1;
         std::fs::write(&path, &file)?;
         user.answers.extend(pair());
-        assert!(recover(&mut user, &path, false).is_err());
+        assert!(recover(&mut user, &path, false, &[]).is_err());
         assert!(user.printed.iter().all(|s| !s.contains(TEXT)));
         std::fs::remove_file(path)?;
         Ok(())

@@ -151,10 +151,8 @@ def test_exports(directory):
     app.until(b"Sealed.")
     app.finish()
     restored = Path(directory) / "restored.txt"
-    app = Session("derive")
-    for path in paths[:2]:
-        app.until(b"01/33")
-        app.line(path.read_bytes().strip())
+    app = Session("derive", "--share", paths[0], "-s", paths[1])
+    app.until(b"Loaded 2/2")
     app.until(b"[Esc] Exit")
     alias = Path(directory) / "alias"
     alias.symlink_to(directory, target_is_directory=True)
@@ -172,13 +170,37 @@ def test_exports(directory):
     app.send(F3)
     app.finish()
     assert restored.read_bytes() == paths[2].read_bytes()
-    app = Session("open", backup)
-    for path in (paths[0], restored):
-        app.until(b"01/33")
-        app.line(path.read_bytes().strip())
+    app = Session("verify", backup, "-s", paths[0], "--share", restored)
+    app.until(b"Original master passphrase: ")
+    app.line(TEXT)
+    app.until(b"Verified.")
+    app.finish()
+
+    app = Session("open", backup, "-s", paths[0])
+    app.until(b"Loaded 1/2")
+    app.until(b"01/33")
+    app.line(restored.read_bytes().strip())
     app.until(b"|" + TEXT + b"|")
     app.line(b"")
     app.finish()
+
+    invalid = Path(directory) / "bad.txt"
+    invalid.write_text("private-word " * 33)
+    big = Path(directory) / "big.txt"
+    big.write_bytes(b"a" * 8193)
+    fifo = Path(directory) / "pipe"
+    os.mkfifo(fifo)
+    for args, marker in [
+        (["-s", paths[0], "-s", paths[0]], b"Duplicate share"),
+        (["-s", paths[0], "-s", paths[1], "-s", restored], b"Too many share files"),
+        (["--share", invalid], b"unknown mnemonic word"),
+        (["-s", big], b"share file too large"),
+        (["-s", fifo], b"expected a regular file"),
+        (["--share"], b"expected a file path"),
+    ]:
+        app = Session("open", backup, *args)
+        assert b"private-word" not in app.until(marker)
+        app.finish(False)
 
 
 def test_cancel(directory):

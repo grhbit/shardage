@@ -113,6 +113,23 @@ sheet with the same threshold. For example, sheets 1 and 15 can recover
 a 2-of-3 backup after issuing sheet 15. This does not revoke any sheet.
 If a sheet may have leaked, create a fresh backup instead.
 
+### Load shares from files
+
+Use `-s PATH` or `--share PATH` once per file on Unix or Windows.
+Each regular UTF-8 file must contain one share of 33 full words separated
+by whitespace (8 KiB maximum). Use only file paths in arguments. Paths may
+appear in shell history or process listings. Never pass the words themselves.
+
+```sh
+slip39 open master.age -s usb/share.txt
+slip39 verify master.age --share first.txt -s second.txt
+slip39 derive -s first.txt
+```
+
+The CLI validates files in order and prompts for any remaining shares.
+Invalid, duplicate or excess files stop the command. A private terminal
+is still required. Keep different shares on separate media.
+
 ### Entering shares
 
 Type until one word matches, then press Space, Enter or Tab. For example,

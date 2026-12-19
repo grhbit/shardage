@@ -123,10 +123,20 @@ pub(crate) fn recover(mut points: Vec<Point>) -> Result<Bytes> {
     if points.len() == 1 {
         return Ok(points.remove(0).1);
     }
-    let secret = interpolate(&points, 255);
-    let d = interpolate(&points, 254);
+    checked_secret(&points)
+}
+
+fn checked_secret(points: &[Point]) -> Result<Bytes> {
+    let secret = interpolate(points, 255);
+    let d = interpolate(points, 254);
     if !bool::from(d[..4].ct_eq(&*digest(&d[4..], &secret))) {
         return Err("invalid share digest");
     }
     Ok(secret)
+}
+
+// Caller validates the threshold, distinct indices and equal lengths.
+pub(crate) fn derive(points: &[Point], index: u8) -> Result<Bytes> {
+    drop(checked_secret(points)?);
+    Ok(interpolate(points, index))
 }

@@ -130,6 +130,7 @@ pub(super) fn read(
         }
         message = "";
         match key.code {
+            KeyCode::Esc if expected.is_some() => return Ok(Mnemonic::default()),
             KeyCode::Esc => return Err("cancelled".into()),
             KeyCode::Char('c' | 'd') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 return Err("cancelled".into());

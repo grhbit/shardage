@@ -73,3 +73,53 @@ fn uppercase_and_recovery_limits() {
         "mnemonic exceeds 59 words"
     );
 }
+
+#[test]
+fn derive_reproduces_each_missing_sheet() {
+    for (k, n) in [(2, 3), (3, 5), (15, 16)] {
+        let sheets = split(&[7; 32], b"test", 1, &[(k, n)], 0).unwrap().remove(0);
+        for missing in 0..sheets.len() {
+            let lines: Vec<_> = sheets
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(i, _)| *i != missing)
+                .take(k as usize)
+                .map(|(_, s)| s.as_str())
+                .collect();
+            let restored = slip39::derive(&lines, missing as u8 + 1).unwrap();
+            assert!(restored == sheets[missing]);
+        }
+    }
+}
+
+#[test]
+fn derive_rejects_bad_inputs() {
+    let sheets = split(&[7; 32], b"", 1, &[(2, 4)], 0).unwrap().remove(0);
+    let a = sheets[0].as_str();
+    assert!(slip39::derive(&[a, a], 3).is_err());
+    assert!(slip39::derive(&[a], 3).is_err());
+    for number in [0, 1, 4, 17] {
+        assert!(slip39::derive(&[a, sheets[3].as_str()], number).is_err());
+    }
+    assert!(slip39::derive(&[a, "invalid"], 3).is_err());
+    assert!(
+        slip39::derive(
+            &sheets[..3].iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+            4
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn additional_members_keep_the_threshold() {
+    let sheets = split(&[7; 32], b"", 1, &[(2, 3)], 0).unwrap().remove(0);
+    let pair = [sheets[0].as_str(), sheets[2].as_str()];
+    for number in [15, 16] {
+        let new = slip39::derive(&pair, number).unwrap();
+        assert_eq!(slip39::sheet_number(&new).unwrap(), number);
+        assert!(combine(&[pair[0], new.as_str()], b"").unwrap().as_slice() == [7; 32]);
+        assert!(combine(&[new.as_str()], b"").is_err());
+    }
+}

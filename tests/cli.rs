@@ -11,7 +11,7 @@ fn help_and_private_terminal_requirement() {
     let help = run(&["--help"]);
     assert!(help.status.success());
     let help = String::from_utf8(help.stdout).unwrap();
-    for cmd in ["seal", "open", "verify"] {
+    for cmd in ["seal", "open", "verify", "derive"] {
         assert!(help.contains(cmd));
         let result = run(&[cmd, "unused.age"]);
         assert!(!result.status.success());

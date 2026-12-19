@@ -151,6 +151,7 @@ pub fn password(prompt: &str) -> Result<Mnemonic> {
 }
 
 enum Action {
+    Interrupt,
     ToggleHex,
     Previous,
     Next,
@@ -169,7 +170,7 @@ fn wait() -> io::Result<Action> {
                 KeyCode::Right => return Ok(Action::Next),
                 KeyCode::Esc => return Ok(Action::Cancel),
                 KeyCode::Char('c' | 'd') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                    return Ok(Action::Cancel);
+                    return Ok(Action::Interrupt);
                 }
                 _ => {}
             },
@@ -178,13 +179,197 @@ fn wait() -> io::Result<Action> {
     }
 }
 
-pub fn sheet(share: &str, index: usize, count: u8) -> Result<()> {
+pub(super) fn menu(
+    status: &[super::Status],
+    threshold: usize,
+    mut selected: usize,
+) -> Result<super::Choice> {
+    use super::Choice;
+    enum Mode {
+        Browse,
+        Check,
+        Confirm,
+        Save,
+    }
+    let screen = Screen::enter()?;
+    let mut out = io::stderr();
+    let highest = status.iter().rposition(|s| s.provided);
+    let sealing = highest.is_none();
+    let unchecked = status.iter().filter(|s| s.checked == 0).count();
+    let mut mode = Mode::Browse;
+    let mut message = "";
+    let mut digits = String::new();
+    loop {
+        screen.clear()?;
+        let (width, height) = terminal::size()?;
+        let fits = width >= 54 && height >= 19;
+        if fits {
+            let title = if sealing { "SEAL" } else { "DERIVE" };
+            write!(out, "  SLIP-39   {title}    Threshold {threshold}\r\n\r\n")?;
+            for col in 0..status.len().div_ceil(8) {
+                execute!(out, MoveTo(col as u16 * 26, 2))?;
+                write!(out, "  No.  Viewed  Checked")?;
+            }
+            for (i, s) in status.iter().enumerate() {
+                execute!(out, MoveTo((i / 8 * 26) as u16, (3 + i % 8) as u16))?;
+                if i == selected {
+                    execute!(out, Ink(Color::Cyan))?;
+                }
+                let cursor = if i == selected { ">" } else { " " };
+                let mark = if highest.is_some_and(|h| i > h) {
+                    "?"
+                } else {
+                    " "
+                };
+                write!(out, "{cursor} {:02}{mark}  ", i + 1)?;
+                if s.provided {
+                    write!(out, "Provided")?;
+                } else {
+                    write!(
+                        out,
+                        "{:<8}{:2}/33",
+                        if s.viewed { "Yes" } else { "No" },
+                        s.checked
+                    )?;
+                }
+                execute!(out, ResetColor)?;
+            }
+            execute!(out, MoveTo(0, 12))?;
+            if sealing {
+                write!(out, "Check your copies before saving.")?;
+            } else {
+                write!(out, "? May issue a NEW sheet. Check your labels.")?;
+            }
+            execute!(out, MoveTo(0, 14))?;
+            match mode {
+                Mode::Browse => write!(
+                    out,
+                    "[Up/Down] Select   Number: {digits}\r\n[Enter] Show   [F2] Check   [F3] Finish   [Esc] {}\r\n{message}",
+                    if sealing { "Cancel" } else { "Exit" }
+                )?,
+                Mode::Check => write!(
+                    out,
+                    "Sheet {}   [4] Spot check   [A] All 33   [Esc] Back",
+                    selected + 1
+                )?,
+                Mode::Save => write!(
+                    out,
+                    "Unchecked sheets: {unchecked} of {}.\r\nSave anyway? [y/N]",
+                    status.len()
+                )?,
+                Mode::Confirm => write!(
+                    out,
+                    "{} [y/N]",
+                    if sealing {
+                        "Discard sheets and cancel without saving?"
+                    } else {
+                        "Exit and forget the entered sheets?"
+                    }
+                )?,
+            }
+        } else {
+            write!(out, "Resize to 54 x 19 or larger.")?;
+        }
+        out.flush()?;
+        let key = match next_event()? {
+            Event::Key(k) if k.kind == KeyEventKind::Press => k,
+            _ => continue,
+        };
+        if matches!(key.code, KeyCode::Char('c' | 'd'))
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+        {
+            return Err("cancelled".into());
+        }
+        if !fits {
+            continue;
+        }
+        message = "";
+        match mode {
+            Mode::Save => {
+                if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+                    return Ok(Choice::Finish);
+                }
+                mode = Mode::Browse;
+            }
+            Mode::Confirm => {
+                if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+                    return if sealing {
+                        Err("cancelled".into())
+                    } else {
+                        Ok(Choice::Finish)
+                    };
+                }
+                mode = Mode::Browse;
+            }
+            Mode::Check => match key.code {
+                KeyCode::Esc => mode = Mode::Browse,
+                KeyCode::Char('4') => return Ok(Choice::Check(selected, false)),
+                KeyCode::Char('a' | 'A') => return Ok(Choice::Check(selected, true)),
+                _ => {}
+            },
+            Mode::Browse => match key.code {
+                KeyCode::Esc => {
+                    digits.clear();
+                    mode = Mode::Confirm;
+                }
+                KeyCode::F(3) => {
+                    if sealing && unchecked > 0 {
+                        digits.clear();
+                        mode = Mode::Save;
+                    } else {
+                        return Ok(Choice::Finish);
+                    }
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    digits.clear();
+                    let step = if key.code == KeyCode::Up {
+                        status.len() - 1
+                    } else {
+                        1
+                    };
+                    loop {
+                        selected = (selected + step) % status.len();
+                        if !status[selected].provided {
+                            break;
+                        }
+                    }
+                }
+                KeyCode::Char(c) if c.is_ascii_digit() && digits.len() < 3 => digits.push(c),
+                KeyCode::Backspace => {
+                    digits.pop();
+                }
+                KeyCode::Enter | KeyCode::F(2) => {
+                    if !digits.is_empty() {
+                        let n = digits.parse::<usize>()?;
+                        digits.clear();
+                        if n == 0 || n > status.len() || status[n - 1].provided {
+                            message = "Choose an available sheet.";
+                            continue;
+                        }
+                        selected = n - 1;
+                    }
+                    if key.code == KeyCode::Enter {
+                        return Ok(Choice::Show(selected));
+                    }
+                    if !status[selected].viewed {
+                        message = "Show this sheet first.";
+                    } else {
+                        mode = Mode::Check;
+                    }
+                }
+                _ => {}
+            },
+        }
+    }
+}
+
+pub fn sheet(share: &str, index: usize, count: Option<u8>) -> Result<()> {
     check_cancelled()?;
     let screen = Screen::enter()?;
     show_sheet(&screen, share, index, count)
 }
 
-fn show_sheet(screen: &Screen, share: &str, index: usize, count: u8) -> Result<()> {
+fn show_sheet(screen: &Screen, share: &str, index: usize, count: Option<u8>) -> Result<()> {
     let mut out = io::stderr().lock();
     execute!(out, Hide)?;
     loop {
@@ -195,12 +380,13 @@ fn show_sheet(screen: &Screen, share: &str, index: usize, count: u8) -> Result<(
             let x = (width - 50) / 2;
             let y = (height - 19) / 2;
             execute!(out, MoveTo(x, y), Ink(Color::Cyan))?;
-            write!(out, "SLIP-39    SEAL  /  COPY TO PAPER")?;
+            write!(out, "SLIP-39    COPY TO PAPER")?;
             execute!(out, ResetColor, MoveTo(x, y + 2))?;
-            write!(
-                out,
-                "Sheet {index} of {count}     33 words     Read down columns"
-            )?;
+            write!(out, "Sheet {index}")?;
+            if let Some(n) = count {
+                write!(out, " of {n}")?;
+            }
+            write!(out, "     33 words     Read down columns")?;
             for (i, word) in share.split_whitespace().enumerate() {
                 let i = i as u16;
                 execute!(
@@ -215,15 +401,16 @@ fn show_sheet(screen: &Screen, share: &str, index: usize, count: u8) -> Result<(
             execute!(out, MoveTo(x, y + 16))?;
             write!(out, "Copy this sheet before continuing.")?;
             execute!(out, MoveTo(x, y + 18), Ink(Color::Green))?;
-            write!(out, "[Enter] Hide and check     [Esc] Cancel")?;
+            write!(out, "[Enter/Esc] Back")?;
             execute!(out, ResetColor)?;
         } else {
-            write!(out, "Resize to 54 x 19 or larger. Esc cancels.")?;
+            write!(out, "Resize to 54 x 19 or larger.")?;
         }
         out.flush()?;
         match wait()? {
             Action::Continue if fits => return Ok(()),
-            Action::Cancel => return Err("cancelled".into()),
+            Action::Interrupt => return Err("cancelled".into()),
+            Action::Cancel if fits => return Ok(()),
             _ => {}
         }
     }
@@ -254,7 +441,7 @@ pub fn input(
         write!(out, "  SLIP-39    {title}\r\n\r\n")?;
         write!(
             out,
-            "  Space/Enter accepts    Esc cancels\r\n  Backspace deletes    Left goes back when empty\r\n"
+            "  Space/Enter accepts    Esc backs out\r\n  Backspace deletes    Left goes back when empty\r\n"
         )?;
         if expected.is_some() {
             write!(out, "  [F2] Show this sheet again\r\n")?;
@@ -332,7 +519,7 @@ pub fn reveal(text: &str) -> Result<()> {
         }
         out.flush()?;
         match wait()? {
-            Action::Cancel | Action::Continue => return Ok(()),
+            Action::Interrupt | Action::Cancel | Action::Continue => return Ok(()),
             Action::ToggleHex => {
                 hex_view = !hex_view;
                 page = 0;

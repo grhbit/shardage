@@ -147,3 +147,42 @@ pub fn single_group_threshold(line: &str) -> Result<u8> {
     }
     Ok(share.required)
 }
+
+/// One-based number printed on a sheet.
+pub fn sheet_number(line: &str) -> Result<u8> {
+    Ok(Share::decode(line)?.index + 1)
+}
+
+/// Reconstruct a single-group member by one-based number. SLIP-39 does
+/// not record the original total, so this can also issue a new member.
+pub fn derive<S: AsRef<str>>(lines: &[S], number: u8) -> Result<Mnemonic> {
+    if !(1..=16).contains(&number) || !(2..16).contains(&lines.len()) {
+        return Err("expected 2 to 15 shares and a sheet number from 1 to 16");
+    }
+    let index = number - 1;
+    let required = lines.len() as u8;
+    let mut common = None;
+    let mut points = Vec::with_capacity(lines.len());
+    for line in lines {
+        let s = Share::decode(line.as_ref())?;
+        if s.header.count != 1 || s.required != required {
+            return Err("expected exactly the threshold of a single group");
+        }
+        let info = (s.header, s.value.len());
+        if *common.get_or_insert(info) != info {
+            return Err("inconsistent shares");
+        }
+        if s.index == index || points.iter().any(|(i, _)| *i == s.index) {
+            return Err("duplicate or already supplied member");
+        }
+        points.push((s.index, s.value));
+    }
+    Ok(Share {
+        header: common.ok_or("missing shares")?.0,
+        group: 0,
+        required,
+        index,
+        value: crypto::derive(&points, index)?,
+    }
+    .encode())
+}

@@ -33,11 +33,26 @@ target/release/slip39 verify master.age
 target/release/slip39 open master.age
 ```
 
-By default, seal checks four randomly selected positions per sheet.
-For full transcription checks, use `target/release/slip39 seal --strict master.age`.
+### Sheet menu
+
+After entering the passphrase for `seal` or the required shares for `derive`,
+select a sheet with Up/Down or type its number. You can revisit sheets in any order.
+
+- **Enter** shows the sheet. Enter or Esc hides it and returns to the menu.
+- **F2** after viewing a sheet offers **4** for four random words or **A** for all 33.
+  During a check, F2 shows the sheet again. Hide it to resume at the same word.
+  Esc from word entry abandons only that check. Checked shows the largest
+  completed check for each sheet. Repeated spot checks do not add up.
+- **F3** finishes. If any sheet has no completed check, `seal` shows the count
+  and asks before saving. Press Y to save anyway or Enter to return to the menu.
+  Deriving requires no checks.
+- **Esc** at the menu asks before cancelling. Only Y confirms. Cancelling
+  a seal discards the staged file. Discard any sheets already copied.
+  Ctrl+C remains an immediate abort.
+
 The default is 2 of 3. To issue five sheets and require any three, run
 `target/release/slip39 seal master.age 3/5` instead. Use 2 ≤ K ≤ N ≤ 16.
-Only seal takes a ratio. Label each sheet with the filename, version and K/N.
+Label each sheet with the filename, version and K/N.
 Each share encodes K but does not record N.
 
 1. **seal** asks twice for the same nonblank UTF-8 line (up to 4096 bytes,
@@ -46,13 +61,9 @@ Each share encodes K but does not record N.
    can act like Enter. Pasted text containing U+FFFD is rejected because the
    terminal library also uses it to replace invalid UTF-8. Type an intentional
    U+FFFD directly. Esc or Ctrl+C cancels hidden input. Copy each 33-word share
-   onto a separate sheet, reading down the numbered columns. Press Enter to
-   hide the sheet or Esc to cancel. Read the requested word numbers from paper.
-   Press F2 during either check to show the current sheet again. Enter hides
-   it and resumes at the same word, including any partial input. Esc cancels
-   the entire seal operation. Completed sheets cannot be revisited.
-   A spot check can miss mistakes in the other 29 words. Strict mode checks
-   all 33 in order. Internally, the program tests the generated shares in
+   onto a separate sheet, reading down the numbered columns.
+   A spot check can miss mistakes in the other 29 words. Choose A for a
+   full check. Internally, the program tests the generated shares in
    rotating sets of K and checks decryption before displaying any sheets.
    Use a private directory. The program stages only ciphertext there and
    checks it again after transcription. It publishes the final file without
@@ -71,6 +82,19 @@ Each share encodes K but does not record N.
    right arrows to move between pages. Enter or Esc hides the result.
    Both views reveal the secret. No plaintext file is written. Close the
    private terminal afterwards and check that no history or recordings remain.
+
+### Reconstruct or issue a sheet
+
+Run `target/release/slip39 derive` and enter K intact sheets from one group.
+The first sheet supplies K. Choose any available number (1–16). Copy
+and optionally check as many sheets as needed in the same session. No file or passphrase is needed.
+Use `verify` with the saved file and K−1 other sheets afterwards.
+
+SLIP-39 does not record N. Check your labels. A number above the highest
+input is marked `?`. Any previously unissued number creates another valid
+sheet with the same threshold. For example, sheets 1 and 15 can recover
+a 2-of-3 backup after issuing sheet 15. This does not revoke any sheet.
+If a sheet may have leaked, create a fresh backup instead.
 
 ### Entering shares
 

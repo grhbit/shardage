@@ -11,9 +11,10 @@ use std::{
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-const HELP: &str = "slip39 seal [--strict] FILE [K/N]  Back up one passphrase (default 2/3)
-  Check 4 random words per sheet, or all 33 with --strict.
+const HELP: &str = "slip39 seal FILE [K/N]  Back up one passphrase (default 2/3)
+  Choose a 4-word or 33-word check per sheet with F2.
 slip39 verify FILE   Test shares against the original passphrase without revealing it
+slip39 derive        Reconstruct or issue a sheet (1-16)
 slip39 open FILE     Reveal the recovered passphrase on this terminal
 
 Use a private terminal. Disable recording and terminal logging.
@@ -23,13 +24,27 @@ const MAX_FILE: usize = 8192;
 const WORK_FACTOR: u8 = 16;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+#[derive(Default, Clone, Copy)]
+struct Status {
+    viewed: bool,
+    checked: usize,
+    provided: bool,
+}
+
+enum Choice {
+    Show(usize),
+    Check(usize, bool),
+    Finish,
+}
+
 trait Console {
+    fn menu(&mut self, status: &[Status], threshold: usize, selected: usize) -> Result<Choice>;
     fn ask(&mut self, prompt: &str) -> Result<Mnemonic>;
     fn show(&mut self, text: &str) -> Result<()>;
     fn retry(&mut self, reason: &str) -> Result<()> {
         self.show(reason)
     }
-    fn sheet(&mut self, share: &str, index: usize, count: u8) -> Result<()>;
+    fn sheet(&mut self, share: &str, index: usize, count: Option<u8>) -> Result<()>;
     fn reveal(&mut self, text: &str) -> Result<()>;
     fn share(&mut self, set: &entry::Set, expected: Option<&SheetCheck>) -> Result<Mnemonic>;
 }
@@ -39,11 +54,14 @@ struct Terminal {
     retry: Option<String>,
 }
 impl Console for Terminal {
+    fn menu(&mut self, status: &[Status], threshold: usize, selected: usize) -> Result<Choice> {
+        screen::menu(status, threshold, selected)
+    }
     fn retry(&mut self, reason: &str) -> Result<()> {
         self.retry = Some(reason.to_owned());
         Ok(())
     }
-    fn sheet(&mut self, share: &str, index: usize, count: u8) -> Result<()> {
+    fn sheet(&mut self, share: &str, index: usize, count: Option<u8>) -> Result<()> {
         screen::sheet(share, index, count)
     }
     fn reveal(&mut self, text: &str) -> Result<()> {
@@ -98,12 +116,12 @@ fn decrypt(ciphertext: &[u8], key: &[u8]) -> Result<Mnemonic> {
 struct SheetCheck<'a> {
     share: &'a str,
     index: usize,
-    count: u8,
+    count: Option<u8>,
     positions: Vec<usize>,
 }
 
 impl<'a> SheetCheck<'a> {
-    fn new(share: &'a str, index: usize, count: u8, strict: bool) -> Result<Self> {
+    fn new(share: &'a str, index: usize, count: Option<u8>, strict: bool) -> Result<Self> {
         let mut positions: Vec<_> = (0..33).collect();
         if !strict {
             // Partial Fisher-Yates shuffle with unbiased byte sampling.
@@ -138,29 +156,43 @@ impl<'a> SheetCheck<'a> {
     }
 }
 
-fn transcribe(
+fn manage<T: AsRef<str>>(
     console: &mut impl Console,
-    share: &str,
-    index: usize,
-    count: u8,
-    strict: bool,
-) -> Result<()> {
-    console.sheet(share, index, count)?;
-    let challenge = SheetCheck::new(share, index, count, strict)?;
+    threshold: usize,
+    mut status: Vec<Status>,
+    sheet: impl Fn(usize) -> Result<T>,
+) -> Result<bool> {
+    let sealing = !status.iter().any(|s| s.provided);
+    let count = sealing.then_some(status.len() as u8);
+    let mut selected = status
+        .iter()
+        .position(|s| !s.provided)
+        .ok_or("all sheets supplied")?;
     loop {
-        let copy = console.share(&entry::Set::default(), Some(&challenge))?;
-        if copy.trim().is_empty() {
-            return Err("cancelled".into());
+        let action = console.menu(&status, threshold, selected)?;
+        selected = match action {
+            Choice::Finish => return Ok(status.iter().all(|s| s.checked == 33)),
+            Choice::Show(i) | Choice::Check(i, _) => i,
+        };
+        let state = &mut status[selected];
+        let words = sheet(selected)?;
+        let index = selected + 1;
+        if let Choice::Check(_, full) = action {
+            let challenge = SheetCheck::new(words.as_ref(), index, count, full)?;
+            let copy = console.share(&entry::Set::default(), Some(&challenge))?;
+            if !copy.is_empty()
+                && copy.split_whitespace().count() == challenge.positions.len()
+                && copy
+                    .split_whitespace()
+                    .enumerate()
+                    .all(|(i, w)| challenge.word(i).eq_ignore_ascii_case(w))
+            {
+                state.checked = state.checked.max(challenge.positions.len());
+            }
+        } else {
+            console.sheet(words.as_ref(), index, count)?;
+            state.viewed = true;
         }
-        if copy.split_whitespace().count() == challenge.positions.len()
-            && copy
-                .split_whitespace()
-                .enumerate()
-                .all(|(i, w)| challenge.word(i).eq_ignore_ascii_case(w))
-        {
-            return Ok(());
-        }
-        console.show("Transcription mismatch. Check this sheet and try again.")?;
     }
 }
 
@@ -173,7 +205,7 @@ fn policy(value: &str) -> Result<(u8, u8)> {
     Ok((k, n))
 }
 
-fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8), strict: bool) -> Result<()> {
+fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()> {
     if path.file_name().is_none() {
         return Err("expected a destination filename".into());
     }
@@ -223,9 +255,13 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8), strict: bool)
     pending.write_all(&ciphertext)?;
     pending.as_file().sync_all()?;
     console.show("Keep the sheets separate. If sealing fails, discard this entire set.")?;
-    for (i, share) in groups.into_iter().flatten().enumerate() {
-        transcribe(console, &share, i + 1, n, strict)?;
-    }
+    let full = manage(
+        console,
+        k.into(),
+        vec![Status::default(); copies.len()],
+        |i| Ok(copies[i].as_str()),
+    )?;
+    drop(groups);
     // The destination directory can change while the user copies the sheets.
     let mut staged = Vec::new();
     pending
@@ -237,25 +273,14 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8), strict: bool)
     }
     screen::check_cancelled()?;
     pending.persist_noclobber(path)?;
-    console.show(if strict {
+    console.show(if full {
         "Sealed. All 33 words checked per sheet. Run verify on the saved file."
     } else {
-        "Sealed. Only 4 of 33 words checked per sheet. Run verify from paper before relying on this backup."
+        "Sealed. Not all sheets were fully checked. Run verify from paper before relying on this backup."
     })
 }
 
-fn recover(console: &mut impl Console, path: &Path, verify: bool) -> Result<()> {
-    let mut ciphertext = Vec::new();
-    File::open(path)?
-        .take((MAX_FILE + 1) as u64)
-        .read_to_end(&mut ciphertext)?;
-    if ciphertext.len() > MAX_FILE {
-        return Err("backup too large".into());
-    }
-    let mut set = entry::Set {
-        verify,
-        ..Default::default()
-    };
+fn read_shares(console: &mut impl Console, mut set: entry::Set) -> Result<entry::Set> {
     loop {
         console.show("Enter all 33 words, starting at word 1.")?;
         let line = console.share(&set, None)?;
@@ -274,9 +299,39 @@ fn recover(console: &mut impl Console, path: &Path, verify: bool) -> Result<()> 
             remaining
         ))?;
         if remaining == 0 {
-            break;
+            return Ok(set);
         }
     }
+}
+
+fn derive(console: &mut impl Console) -> Result<()> {
+    let set = read_shares(console, entry::Set::default())?;
+    let lines: Vec<_> = set.lines.iter().map(|s| s.as_str()).collect();
+    let mut status = vec![Status::default(); 16];
+    for line in &lines {
+        status[usize::from(slip39::sheet_number(line)? - 1)].provided = true;
+    }
+    manage(console, set.threshold, status, |i| {
+        Ok(slip39::derive(&lines, (i + 1) as u8)?)
+    })?;
+    Ok(())
+}
+
+fn recover(console: &mut impl Console, path: &Path, verify: bool) -> Result<()> {
+    let mut ciphertext = Vec::new();
+    File::open(path)?
+        .take((MAX_FILE + 1) as u64)
+        .read_to_end(&mut ciphertext)?;
+    if ciphertext.len() > MAX_FILE {
+        return Err("backup too large".into());
+    }
+    let set = read_shares(
+        console,
+        entry::Set {
+            verify,
+            ..Default::default()
+        },
+    )?;
     let lines: Vec<_> = set.lines.iter().map(|s| s.as_str()).collect();
     let key = slip39::combine(&lines, b"")?;
     drop(lines);
@@ -308,7 +363,7 @@ fn run() -> Result<()> {
         println!("{HELP}");
         return Ok(());
     }
-    if !matches!(command, "seal" | "open" | "verify") {
+    if !matches!(command, "seal" | "open" | "verify" | "derive") {
         return Err(HELP.into());
     }
     if !io::stderr().is_terminal() || !io::stdin().is_terminal() {
@@ -316,13 +371,17 @@ fn run() -> Result<()> {
             "use a private interactive terminal without input or stderr redirection".into(),
         );
     }
-    let mut strict = false;
+    if command == "derive" {
+        if args.next().is_some() {
+            return Err(HELP.into());
+        }
+        let _session = screen::Session::start()?;
+        return derive(&mut Terminal::default());
+    }
     let mut file = None;
     let mut scheme = None;
     for arg in args {
-        if arg == "--strict" && command == "seal" && !strict {
-            strict = true;
-        } else if arg.as_encoded_bytes().starts_with(b"--") {
+        if arg.as_encoded_bytes().starts_with(b"--") {
             return Err(HELP.into());
         } else if file.is_none() {
             file = Some(arg);
@@ -335,12 +394,7 @@ fn run() -> Result<()> {
     let path = Path::new(file.as_deref().ok_or(HELP)?);
     let _session = screen::Session::start()?;
     match command {
-        "seal" => seal(
-            &mut Terminal::default(),
-            path,
-            scheme.unwrap_or((2, 3)),
-            strict,
-        ),
+        "seal" => seal(&mut Terminal::default(), path, scheme.unwrap_or((2, 3))),
         _ => recover(&mut Terminal::default(), path, command == "verify"),
     }
 }
@@ -366,7 +420,14 @@ mod tests {
         printed: Vec<String>,
     }
     impl Console for Script {
-        fn sheet(&mut self, share: &str, _: usize, _: u8) -> Result<()> {
+        fn menu(&mut self, status: &[Status], _: usize, _: usize) -> Result<Choice> {
+            Ok(match status.iter().position(|s| s.checked == 0) {
+                Some(i) if !status[i].viewed => Choice::Show(i),
+                Some(i) => Choice::Check(i, false),
+                None => Choice::Finish,
+            })
+        }
+        fn sheet(&mut self, share: &str, _: usize, _: Option<u8>) -> Result<()> {
             self.show(share)
         }
         fn reveal(&mut self, text: &str) -> Result<()> {
@@ -403,13 +464,13 @@ mod tests {
     fn sampling() -> Result<()> {
         let line = slip39::wordlist()[..33].join(" ");
         for _ in 0..100 {
-            let spot = SheetCheck::new(&line, 1, 3, false)?;
+            let spot = SheetCheck::new(&line, 1, Some(3), false)?;
             assert_eq!(spot.positions.len(), 4);
             assert!(spot.positions.windows(2).all(|p| p[0] < p[1]));
             assert!(spot.positions[3] < 33);
         }
         assert_eq!(
-            SheetCheck::new(&line, 1, 3, true)?.positions,
+            SheetCheck::new(&line, 1, Some(3), true)?.positions,
             (0..33).collect::<Vec<_>>()
         );
         Ok(())
@@ -429,11 +490,11 @@ mod tests {
         let path = std::env::temp_dir().join(format!("slip39-{:x}.age", getrandom::u64().unwrap()));
         let mut user = Script::default();
         user.answers.extend([TEXT.into(), "different".into()]);
-        assert!(seal(&mut user, &path, (2, 3), false).is_err());
+        assert!(seal(&mut user, &path, (2, 3)).is_err());
         assert!(!path.exists());
         user.answers.extend([TEXT.into(), TEXT.into()]);
-        seal(&mut user, &path, (2, 3), false)?;
-        assert!(seal(&mut user, &path, (2, 3), false).is_err());
+        seal(&mut user, &path, (2, 3))?;
+        assert!(seal(&mut user, &path, (2, 3)).is_err());
         let mut file = std::fs::read(&path)?;
         assert!(file.starts_with(b"age-encryption.org/v1\n-> scrypt "));
         #[cfg(unix)]

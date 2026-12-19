@@ -77,6 +77,7 @@ def test_password(path):
 
 F2 = b"\x1bOQ"
 F3 = b"\x1bOR"
+F4 = b"\x1bOS"
 ESC = b"\x1b"
 
 
@@ -85,6 +86,99 @@ def check_sheet(app, full):
     app.send(F2)
     app.until(b"[A] All 33")
     app.send(b"a" if full else b"4")
+
+
+def export_sheet(app, path, error=False):
+    app.send(F4)
+    app.until(b"Destination filename")
+    app.line(os.fsencode(path))
+    if error:
+        app.until(b"Save failed:")
+        app.send(ESC)
+        return
+    app.until(b"Absolute destination:")
+    assert os.fsencode(Path(path).resolve()) in app.until(b"[y/N]")
+    assert not Path(path).exists()
+    app.send(b"y")
+
+
+def test_exports(directory):
+    backup = Path(directory) / "encrypted.age"
+    paths = [Path(directory) / f"sheet {i}.txt" for i in range(3)]
+    app = Session("seal", backup)
+    for prompt in (b"Master passphrase: ", b"Repeat master passphrase: "):
+        app.until(prompt)
+        app.line(TEXT)
+    app.until(b"[Esc] Cancel")
+    original = Path(directory) / "usb"
+    moved = Path(directory) / "removed"
+    original.mkdir()
+    app.send(F4)
+    app.until(b"Destination filename")
+    app.line(os.fsencode(original / "share.txt"))
+    app.until(b"[y/N]")
+    original.rename(moved)
+    original.mkdir()
+    app.send(b"y")
+    app.until(b"destination changed")
+    assert not list(original.iterdir()) and not list(moved.iterdir())
+    app.send(ESC)
+    app.until(b"[Esc] Cancel")
+    export_sheet(app, backup, error=True)
+    assert not backup.exists()
+    app.until(b"[Esc] Cancel")
+    for i, path in enumerate(paths):
+        app.send(str(i+1).encode())
+        export_sheet(app, path)
+        out = app.until(b"[Esc] Cancel")
+        assert b"No     Yes" in out and b"Read down columns" not in out
+        data = path.read_bytes()
+        assert re.fullmatch(rb"[a-z]{4,8}( [a-z]{4,8}){32}\n", data)
+        assert path.stat().st_mode & 0o077 == 0
+        if i == 0:
+            export_sheet(app, path, error=True)
+            app.until(b"[Esc] Cancel")
+            assert path.read_bytes() == data
+    app.send(F3)
+    app.until(b"Unchecked sheets: 3 of 3.")
+    app.until(b"Save anyway? [y/N]")
+    app.line(b"")
+    app.until(b"[Esc] Cancel")
+    assert not backup.exists()
+    app.send(F3)
+    app.until(b"Save anyway? [y/N]")
+    app.send(b"y")
+    app.until(b"Sealed.")
+    app.finish()
+    restored = Path(directory) / "restored.txt"
+    app = Session("derive")
+    for path in paths[:2]:
+        app.until(b"01/33")
+        app.line(path.read_bytes().strip())
+    app.until(b"[Esc] Exit")
+    alias = Path(directory) / "alias"
+    alias.symlink_to(directory, target_is_directory=True)
+    app.send(F4)
+    app.until(b"Destination filename")
+    app.line(os.fsencode(os.path.relpath(alias / restored.name)))
+    app.until(b"Absolute destination:")
+    assert os.fsencode(restored.resolve()) in app.until(b"[y/N]")
+    alias.unlink()
+    other = Path(directory) / "other"
+    other.mkdir()
+    alias.symlink_to(other, target_is_directory=True)
+    app.send(b"y")
+    app.until(b"[Esc] Exit")
+    app.send(F3)
+    app.finish()
+    assert restored.read_bytes() == paths[2].read_bytes()
+    app = Session("open", backup)
+    for path in (paths[0], restored):
+        app.until(b"01/33")
+        app.line(path.read_bytes().strip())
+    app.until(b"|" + TEXT + b"|")
+    app.line(b"")
+    app.finish()
 
 
 def test_cancel(directory):
@@ -96,19 +190,20 @@ def test_cancel(directory):
     app.line(TEXT)
     app.until(b"[Esc] Cancel")
     app.send(F3)
-    app.until(b"Unchecked sheets: 3 of 3.")
-    app.until(b"Save anyway? [y/N]")
-    app.line(b"")
-    app.until(b"[Esc] Cancel")
-    assert not os.path.exists(path)
-    app.send(ESC)
-    app.until(b"without saving? [y/N]")
-    app.line(b"")
+    app.until(b"Show or save every sheet first.")
+    exported = Path(directory) / "cancelled.txt"
+    export_sheet(app, exported)
     app.until(b"[Esc] Cancel")
     app.send(ESC)
-    app.until(b"without saving? [y/N]")
+    app.until(b"Saved sheets remain. [y/N]")
+    app.line(b"")
+    app.until(b"[Esc] Cancel")
+    app.send(ESC)
+    app.until(b"Saved sheets remain. [y/N]")
     app.send(b"y")
     app.finish(False)
+    assert len(exported.read_bytes().split()) == 33
+    exported.unlink()
     assert not os.listdir(directory)
 
 
@@ -307,6 +402,7 @@ if __name__ == "__main__":
         path = os.path.join(directory, "partial.age")
         seal(path, False, skip_last=True)
         assert Path(path).read_bytes().startswith(b"age-encryption.org/v1")
+        test_exports(directory)
         for strict in (False, True):
             path = os.path.join(directory, f"{strict}.age")
             test_password(path)

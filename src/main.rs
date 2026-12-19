@@ -1,3 +1,7 @@
+#[cfg(unix)]
+mod export;
+#[cfg(unix)]
+use export::{Destination, save_sheet, sheet_destination};
 mod entry;
 mod screen;
 use age::{scrypt, secrecy::SecretString};
@@ -27,12 +31,15 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[derive(Default, Clone, Copy)]
 struct Status {
     viewed: bool,
+    saved: bool,
     checked: usize,
     provided: bool,
 }
 
 enum Choice {
     Show(usize),
+    #[cfg(unix)]
+    Export(usize),
     Check(usize, bool),
     Finish,
 }
@@ -160,9 +167,10 @@ fn manage<T: AsRef<str>>(
     console: &mut impl Console,
     threshold: usize,
     mut status: Vec<Status>,
+    reserved: Option<&Path>,
     sheet: impl Fn(usize) -> Result<T>,
 ) -> Result<bool> {
-    let sealing = !status.iter().any(|s| s.provided);
+    let sealing = reserved.is_some();
     let count = sealing.then_some(status.len() as u8);
     let mut selected = status
         .iter()
@@ -172,6 +180,13 @@ fn manage<T: AsRef<str>>(
         let action = console.menu(&status, threshold, selected)?;
         selected = match action {
             Choice::Finish => return Ok(status.iter().all(|s| s.checked == 33)),
+            #[cfg(unix)]
+            Choice::Export(i) => {
+                let words = sheet(i)?;
+                status[i].saved |= screen::export(i + 1, words.as_ref(), reserved)?;
+                selected = i;
+                continue;
+            }
             Choice::Show(i) | Choice::Check(i, _) => i,
         };
         let state = &mut status[selected];
@@ -259,6 +274,7 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()>
         console,
         k.into(),
         vec![Status::default(); copies.len()],
+        Some(path),
         |i| Ok(copies[i].as_str()),
     )?;
     drop(groups);
@@ -311,7 +327,7 @@ fn derive(console: &mut impl Console) -> Result<()> {
     for line in &lines {
         status[usize::from(slip39::sheet_number(line)? - 1)].provided = true;
     }
-    manage(console, set.threshold, status, |i| {
+    manage(console, set.threshold, status, None, |i| {
         Ok(slip39::derive(&lines, (i + 1) as u8)?)
     })?;
     Ok(())

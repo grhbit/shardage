@@ -179,6 +179,120 @@ fn wait() -> io::Result<Action> {
     }
 }
 
+#[cfg(unix)]
+pub(super) fn export(
+    index: usize,
+    words: &str,
+    reserved: Option<&std::path::Path>,
+) -> Result<bool> {
+    let screen = Screen::enter()?;
+    let mut out = io::stderr();
+    let _guard = PasswordMode;
+    execute!(out, event::EnableBracketedPaste)?;
+    let mut path = String::new();
+    let mut review: Option<super::Destination> = None;
+    let mut error = String::new();
+    loop {
+        screen.clear()?;
+        let (width, height) = terminal::size()?;
+        let fits = width >= 54 && height >= 19;
+        let mut visible = fits;
+        if !fits {
+            write!(out, "Resize to 54 x 19 or larger.")?;
+        } else if let Some(dest) = &review {
+            let display = dest.path.to_string_lossy();
+            // Allow for double-width characters. Never confirm a scrolled-off path.
+            visible = display.len() <= usize::from(width - 1) * usize::from(height - 12);
+            if visible {
+                write!(
+                    out,
+                    "SLIP-39    REVIEW SHEET {index}\r\n\r\nAbsolute destination:\r\n{display}\r\n\r\nNew file only   |   33 words   |   Plaintext\r\nThis file remains even if you cancel later.\r\n\r\n[N] Edit path   [Esc] Back\r\nWrite plaintext sheet {index}? [y/N]"
+                )?;
+            } else {
+                write!(
+                    out,
+                    "Enlarge the terminal to review the full path.\r\n[N] Edit path   [Esc] Back"
+                )?;
+            }
+        } else {
+            write!(
+                out,
+                "SLIP-39    SAVE SHEET {index}\r\n\r\nPlaintext. Keep separate from other sheets.\r\n\r\nDestination filename (literal path):\r\n{path}\r\n\r\n[Enter] Review   [Ctrl+U] Clear   [Esc] Back\r\n{error}"
+            )?;
+        }
+        out.flush()?;
+        let key = match next_event()? {
+            Event::Paste(value) if fits && review.is_none() => {
+                if value.contains(char::REPLACEMENT_CHARACTER)
+                    || value.chars().any(char::is_control)
+                {
+                    error = "Invalid paste. Enter a single path.".into();
+                } else {
+                    error.clear();
+                    path.push_str(&value);
+                }
+                continue;
+            }
+            Event::Key(k) if k.kind != KeyEventKind::Release => k,
+            _ => continue,
+        };
+        if matches!(key.code, KeyCode::Char('c' | 'd'))
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+        {
+            return Err("cancelled".into());
+        }
+        if key.code == KeyCode::Esc {
+            return Ok(false);
+        }
+        if !fits {
+            continue;
+        }
+        error.clear();
+        if !visible && !matches!(key.code, KeyCode::Char('n' | 'N')) {
+            continue;
+        }
+        if let Some(dest) = review.take() {
+            if matches!(key.code, KeyCode::Char('y' | 'Y')) && key.kind == KeyEventKind::Press {
+                check_cancelled()?;
+                match super::save_sheet(&dest, words) {
+                    Ok(()) => return Ok(true),
+                    Err(e) => error = format!("Save failed: {e}"),
+                }
+            }
+            continue;
+        }
+        match key.code {
+            KeyCode::Enter if !path.trim().is_empty() => {
+                match super::sheet_destination(path.as_ref(), reserved) {
+                    Ok(dest)
+                        if dest
+                            .path
+                            .to_str()
+                            .is_some_and(|s| !s.chars().any(char::is_control)) =>
+                    {
+                        review = Some(dest)
+                    }
+                    Ok(_) => error = "Cannot display this path safely.".into(),
+                    Err(e) => error = format!("Save failed: {e}"),
+                }
+            }
+            KeyCode::Backspace => {
+                path.pop();
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => path.clear(),
+            KeyCode::Char(c)
+                if !c.is_control()
+                    && !key.modifiers.intersects(
+                        KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                    ) =>
+            {
+                path.push(c)
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(super) fn menu(
     status: &[super::Status],
     threshold: usize,
@@ -208,7 +322,11 @@ pub(super) fn menu(
             write!(out, "  SLIP-39   {title}    Threshold {threshold}\r\n\r\n")?;
             for col in 0..status.len().div_ceil(8) {
                 execute!(out, MoveTo(col as u16 * 26, 2))?;
-                write!(out, "  No.  Viewed  Checked")?;
+                write!(
+                    out,
+                    "  No.  Viewed {}Checked",
+                    if cfg!(unix) { "Saved " } else { "" }
+                )?;
             }
             for (i, s) in status.iter().enumerate() {
                 execute!(out, MoveTo((i / 8 * 26) as u16, (3 + i % 8) as u16))?;
@@ -225,18 +343,24 @@ pub(super) fn menu(
                 if s.provided {
                     write!(out, "Provided")?;
                 } else {
-                    write!(
-                        out,
-                        "{:<8}{:2}/33",
-                        if s.viewed { "Yes" } else { "No" },
-                        s.checked
-                    )?;
+                    write!(out, "{:<7}", if s.viewed { "Yes" } else { "No" })?;
+                    #[cfg(unix)]
+                    write!(out, "{:<5}", if s.saved { "Yes" } else { "No" })?;
+                    write!(out, "{:2}/33", s.checked)?;
                 }
                 execute!(out, ResetColor)?;
             }
             execute!(out, MoveTo(0, 12))?;
             if sealing {
-                write!(out, "Check your copies before saving.")?;
+                write!(
+                    out,
+                    "{}",
+                    if cfg!(unix) {
+                        "Show or save each sheet before finishing."
+                    } else {
+                        "Show each sheet before finishing."
+                    }
+                )?;
             } else {
                 write!(out, "? May issue a NEW sheet. Check your labels.")?;
             }
@@ -244,7 +368,8 @@ pub(super) fn menu(
             match mode {
                 Mode::Browse => write!(
                     out,
-                    "[Up/Down] Select   Number: {digits}\r\n[Enter] Show   [F2] Check   [F3] Finish   [Esc] {}\r\n{message}",
+                    "[Up/Down] Select   Number: {digits}{}\r\n[Enter] Show   [F2] Check   [F3] Finish   [Esc] {}\r\n{message}",
+                    if cfg!(unix) { "   [F4] Save sheet" } else { "" },
                     if sealing { "Cancel" } else { "Exit" }
                 )?,
                 Mode::Check => write!(
@@ -260,8 +385,10 @@ pub(super) fn menu(
                 Mode::Confirm => write!(
                     out,
                     "{} [y/N]",
-                    if sealing {
-                        "Discard sheets and cancel without saving?"
+                    if sealing && cfg!(unix) {
+                        "Cancel seal? Saved sheets remain."
+                    } else if sealing {
+                        "Cancel seal without saving?"
                     } else {
                         "Exit and forget the entered sheets?"
                     }
@@ -313,7 +440,13 @@ pub(super) fn menu(
                     mode = Mode::Confirm;
                 }
                 KeyCode::F(3) => {
-                    if sealing && unchecked > 0 {
+                    if sealing && status.iter().any(|s| !s.viewed && !s.saved) {
+                        message = if cfg!(unix) {
+                            "Show or save every sheet first."
+                        } else {
+                            "Show every sheet first."
+                        };
+                    } else if sealing && unchecked > 0 {
                         digits.clear();
                         mode = Mode::Save;
                     } else {
@@ -338,7 +471,8 @@ pub(super) fn menu(
                 KeyCode::Backspace => {
                     digits.pop();
                 }
-                KeyCode::Enter | KeyCode::F(2) => {
+                KeyCode::F(4) if !cfg!(unix) => continue,
+                KeyCode::Enter | KeyCode::F(2) | KeyCode::F(4) => {
                     if !digits.is_empty() {
                         let n = digits.parse::<usize>()?;
                         digits.clear();
@@ -347,6 +481,10 @@ pub(super) fn menu(
                             continue;
                         }
                         selected = n - 1;
+                    }
+                    #[cfg(unix)]
+                    if key.code == KeyCode::F(4) {
+                        return Ok(Choice::Export(selected));
                     }
                     if key.code == KeyCode::Enter {
                         return Ok(Choice::Show(selected));

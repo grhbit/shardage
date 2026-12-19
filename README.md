@@ -35,6 +35,9 @@ target/release/slip39 open master.age
 
 ### Sheet menu
 
+Windows supports `seal`, `open`, `verify` and `derive` with paper sheets.
+Plaintext sheet export (F4) is available only on Unix.
+
 After entering the passphrase for `seal` or the required shares for `derive`,
 select a sheet with Up/Down or type its number. You can revisit sheets in any order.
 
@@ -43,11 +46,25 @@ select a sheet with Up/Down or type its number. You can revisit sheets in any or
   During a check, F2 shows the sheet again. Hide it to resume at the same word.
   Esc from word entry abandons only that check. Checked shows the largest
   completed check for each sheet. Repeated spot checks do not add up.
-- **F3** finishes. If any sheet has no completed check, `seal` shows the count
+- **F4** (Unix only) saves the selected sheet without showing its words. Enter a literal
+  filename including the directory (no shell expansion), then press Enter to review
+  the absolute path with parent symlinks resolved. Press Y to write or N
+  to edit. Ctrl+U clears the path. Esc returns to the menu.
+  The reviewed directory stays open until confirmation.
+  Creation uses that handle and a single filename. If the directory identity
+  changes, review the destination again.
+  Each file is **plaintext** with 33 lowercase words separated by spaces
+  and one final LF. Existing files are never overwritten. Use separate private
+  media for different sheets. Unix creation requests mode 0600, but removable
+  filesystems may not enforce Unix permissions. A failed write can leave a
+  partial file. Saved indicates a successful write and sync, not a word check.
+- **F3** finishes. For `seal`, first show every sheet or save it on Unix.
+  If any sheet has no completed check, `seal` shows the count
   and asks before saving. Press Y to save anyway or Enter to return to the menu.
   Deriving requires no checks.
 - **Esc** at the menu asks before cancelling. Only Y confirms. Cancelling
-  a seal discards the staged file. Discard any sheets already copied.
+  a seal discards the staged ciphertext. **Exported sheets remain on disk.**
+  Discard any copies from a cancelled or failed seal.
   Ctrl+C remains an immediate abort.
 
 The default is 2 of 3. To issue five sheets and require any three, run
@@ -60,8 +77,8 @@ Each share encodes K but does not record N.
    Use a terminal with bracketed paste support if pasting. Otherwise a newline
    can act like Enter. Pasted text containing U+FFFD is rejected because the
    terminal library also uses it to replace invalid UTF-8. Type an intentional
-   U+FFFD directly. Esc or Ctrl+C cancels hidden input. Copy each 33-word share
-   onto a separate sheet, reading down the numbered columns.
+   U+FFFD directly. Esc or Ctrl+C cancels hidden input. On Unix you can save each share with F4. Otherwise copy
+   it onto a separate sheet, reading down the numbered columns.
    A spot check can miss mistakes in the other 29 words. Choose A for a
    full check. Internally, the program tests the generated shares in
    rotating sets of K and checks decryption before displaying any sheets.

@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 
 const HELP: &str = "shardage seal FILE [K/N]  Back up one passphrase (default 2/3)
   Choose a 4-word or 33-word check per sheet with F2.
+shardage reseal FILE [-s PATH]...   Encrypt a known passphrase with existing sheets
 shardage verify FILE [-s PATH]...   Test shares against the original passphrase without revealing it
 shardage derive [-s PATH]...        Reconstruct or issue a sheet (1-16)
 shardage open FILE [-s PATH]...     Reveal the recovered passphrase on this terminal
@@ -222,7 +223,7 @@ fn policy(value: &str) -> Result<(u8, u8)> {
     Ok((k, n))
 }
 
-fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()> {
+fn prepare_backup(path: &Path) -> Result<tempfile::NamedTempFile> {
     if path.file_name().is_none() {
         return Err("expected a destination filename".into());
     }
@@ -236,19 +237,83 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()>
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let mut pending = tempfile::NamedTempFile::new_in(parent)?;
+    // Creating a temporary file alone does not test no-clobber publication.
+    let probe = tempfile::tempdir_in(parent)?;
+    tempfile::NamedTempFile::new_in(probe.path())?
+        .persist_noclobber(probe.path().join("test"))
+        .map_err(|e| format!("Cannot publish safely here. Try a local directory. {e}"))?;
+    probe.close()?;
+    Ok(tempfile::NamedTempFile::new_in(parent)?)
+}
+
+fn confirmed_text(console: &mut impl Console) -> Result<Mnemonic> {
     let text = console.ask("Master passphrase: ")?;
     validate(&text)?;
     check(
         text.as_bytes(),
         console.ask("Repeat master passphrase: ")?.as_bytes(),
     )?;
-    let mut key = Zeroizing::new([0u8; 32]);
-    getrandom::fill(&mut *key).map_err(|_| "OS randomness unavailable")?;
-    let mut recipient = scrypt::Recipient::new(password(key.as_slice()));
+    Ok(text)
+}
+
+fn encrypt_checked(text: &str, key: &[u8]) -> Result<Vec<u8>> {
+    let mut recipient = scrypt::Recipient::new(password(key));
     recipient.set_work_factor(WORK_FACTOR);
     let ciphertext = age::encrypt(&recipient, text.as_bytes())?;
     drop(recipient);
+    check(decrypt(&ciphertext, key)?.as_bytes(), text.as_bytes())?;
+
+    Ok(ciphertext)
+}
+
+fn publish(pending: tempfile::NamedTempFile, path: &Path, ciphertext: &[u8]) -> Result<()> {
+    // The destination directory can change while the user copies the sheets.
+    let mut staged = Vec::new();
+    pending
+        .reopen()?
+        .take(MAX_FILE as u64 + 1)
+        .read_to_end(&mut staged)?;
+    if staged != ciphertext {
+        return Err("temporary backup changed before publication".into());
+    }
+    screen::check_cancelled()?;
+    pending.persist_noclobber(path)?;
+    Ok(())
+}
+
+fn read_key(console: &mut impl Console, verify: bool, paths: &[PathBuf]) -> Result<Bytes> {
+    let set = read_shares(
+        console,
+        entry::Set {
+            verify,
+            ..Default::default()
+        },
+        paths,
+    )?;
+    let lines: Vec<_> = set.lines.iter().map(|s| s.as_str()).collect();
+    Ok(slip39::combine(&lines, b"")?)
+}
+
+fn reseal(console: &mut impl Console, path: &Path, paths: &[PathBuf]) -> Result<()> {
+    let mut pending = prepare_backup(path)?;
+    console.show("Reusing the sheet key. The original passphrase cannot be checked.")?;
+    let key = read_key(console, false, paths)?;
+    let text = confirmed_text(console)?;
+    let ciphertext = encrypt_checked(&text, &key)?;
+    drop(text);
+    drop(key);
+    pending.write_all(&ciphertext)?;
+    pending.as_file().sync_all()?;
+    publish(pending, path, &ciphertext)?;
+    console.show("Resealed. Run verify with the original passphrase and paper sheets.")
+}
+
+fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()> {
+    let mut pending = prepare_backup(path)?;
+    let text = confirmed_text(console)?;
+    let mut key = Zeroizing::new([0u8; 32]);
+    getrandom::fill(&mut *key).map_err(|_| "OS randomness unavailable")?;
+    let ciphertext = encrypt_checked(&text, key.as_slice())?;
     let groups = slip39::split(key.as_slice(), b"", 1, &[(k, n)], 1)?;
     let copies = &groups[0];
     // Test each generated share in a rotating quorum without enumerating C(n,k) combinations.
@@ -259,11 +324,6 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()>
         let recovered = slip39::combine(&quorum, b"")?;
         check(&recovered, key.as_slice())?;
     }
-    check(
-        decrypt(&ciphertext, key.as_slice())?.as_bytes(),
-        text.as_bytes(),
-    )?;
-
     drop(key);
     drop(text);
     screen::check_cancelled()?;
@@ -271,7 +331,7 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()>
     // Stage only ciphertext. Surface write or sync failures before transcription.
     pending.write_all(&ciphertext)?;
     pending.as_file().sync_all()?;
-    console.show("Keep the sheets separate. If sealing fails, discard this entire set.")?;
+    console.show("Keep the sheets separate. If saving fails, keep the sheets for reseal.")?;
     let full = manage(
         console,
         k.into(),
@@ -280,17 +340,7 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()>
         |i| Ok(copies[i].as_str()),
     )?;
     drop(groups);
-    // The destination directory can change while the user copies the sheets.
-    let mut staged = Vec::new();
-    pending
-        .reopen()?
-        .take(MAX_FILE as u64 + 1)
-        .read_to_end(&mut staged)?;
-    if staged != ciphertext {
-        return Err("temporary backup changed during transcription".into());
-    }
-    screen::check_cancelled()?;
-    pending.persist_noclobber(path)?;
+    publish(pending, path, &ciphertext)?;
     console.show(if full {
         "Sealed. All 33 words checked per sheet. Run verify on the saved file."
     } else {
@@ -391,18 +441,7 @@ fn recover(console: &mut impl Console, path: &Path, verify: bool, paths: &[PathB
     if ciphertext.len() > MAX_FILE {
         return Err("backup too large".into());
     }
-    let set = read_shares(
-        console,
-        entry::Set {
-            verify,
-            ..Default::default()
-        },
-        paths,
-    )?;
-    let lines: Vec<_> = set.lines.iter().map(|s| s.as_str()).collect();
-    let key = slip39::combine(&lines, b"")?;
-    drop(lines);
-    drop(set);
+    let key = read_key(console, verify, paths)?;
     let recovered = decrypt(&ciphertext, &key)?;
     drop(key);
     screen::check_cancelled()?;
@@ -430,7 +469,7 @@ fn run() -> Result<()> {
         println!("{HELP}");
         return Ok(());
     }
-    if !matches!(command, "seal" | "open" | "verify" | "derive") {
+    if !matches!(command, "seal" | "reseal" | "open" | "verify" | "derive") {
         return Err(HELP.into());
     }
     if !io::stderr().is_terminal() || !io::stdin().is_terminal() {
@@ -469,6 +508,7 @@ fn run() -> Result<()> {
     let _session = screen::Session::start()?;
     match command {
         "seal" => seal(&mut Terminal::default(), path, scheme.unwrap_or((2, 3))),
+        "reseal" => reseal(&mut Terminal::default(), path, &shares),
         _ => recover(&mut Terminal::default(), path, command == "verify", &shares),
     }
 }
@@ -628,6 +668,23 @@ mod tests {
         user.answers.extend(pair());
         assert!(recover(&mut user, &path, false, &[]).is_err());
         assert!(user.printed.iter().all(|s| !s.contains(TEXT)));
+        assert!(reseal(&mut user, &path, &[]).is_err());
+        assert_eq!(std::fs::read(&path)?, file);
+        std::fs::remove_file(&path)?;
+        user.answers.extend(pair());
+        user.answers.extend([TEXT.into(), "wrong".into()]);
+        assert!(reseal(&mut user, &path, &[]).is_err());
+        assert!(!path.exists());
+        user.answers.extend(pair());
+        user.answers.extend([TEXT.into(), TEXT.into()]);
+        reseal(&mut user, &path, &[])?;
+        user.answers
+            .extend([shares[1].clone(), shares[2].clone(), TEXT.into()]);
+        recover(&mut user, &path, true, &[])?;
+        assert!(user.printed.iter().all(|s| !s.contains(TEXT)));
+        user.answers.extend(pair());
+        recover(&mut user, &path, false, &[])?;
+        assert_eq!(user.printed.last().unwrap(), TEXT);
         std::fs::remove_file(path)?;
         Ok(())
     }

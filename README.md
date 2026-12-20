@@ -39,7 +39,7 @@ target/release/shardage open master.age
 
 ### Sheet menu
 
-Windows supports `seal`, `open`, `verify` and `derive` with paper sheets.
+Windows supports `seal`, `reseal`, `open`, `verify` and `derive` with paper sheets.
 Plaintext sheet export (F4) is available only on Unix.
 
 After entering the passphrase for `seal` or the required shares for `derive`,
@@ -68,7 +68,7 @@ select a sheet with Up/Down or type its number. You can revisit sheets in any or
   Deriving requires no checks.
 - **Esc** at the menu asks before cancelling. Only Y confirms. Cancelling
   a seal discards the staged ciphertext. **Exported sheets remain on disk.**
-  Discard any copies from a cancelled or failed seal.
+  Keep trusted sheets if you intend to use `reseal`. Otherwise discard them.
   Ctrl+C remains an immediate abort.
 
 The default is 2 of 3. To issue five sheets and require any three, run
@@ -89,7 +89,7 @@ Each share encodes K but does not record N.
    Use a private directory. The program stages only ciphertext there and
    checks it again after transcription. It publishes the final file without
    overwriting existing files. A forced exit can leave an encrypted temporary
-   file. If sealing fails, discard the new set and retry with a fresh filename.
+   file. If publication fails, see `reseal` below.
 2. **verify** asks for K different shares and the original master passphrase.
    Enter all 33 words for each share, including the first three.
    A blank or incorrect passphrase prompts you again without repeating the shares. Esc cancels.
@@ -103,6 +103,26 @@ Each share encodes K but does not record N.
    right arrows to move between pages. Enter or Esc hides the result.
    Both views reveal the secret. No plaintext file is written. Close the
    private terminal afterwards and check that no history or recordings remain.
+
+### Replace a missing ciphertext with existing sheets
+
+If you still know the passphrase and have K trusted sheets, run:
+
+```sh
+target/release/shardage reseal replacement.age
+target/release/shardage verify replacement.age
+```
+
+Enter K shares (or supply them with `-s`), then type the passphrase twice.
+This creates a new ciphertext with the same sheet key. It cannot tell whether
+the text matches the lost original. Check it against the database first.
+Any quorum from the old set still works. If you suspect exposure, use a fresh
+`seal` instead. Verify with different combinations to cover every sheet.
+
+Both commands that create backups test no-overwrite publication before
+asking for secrets. If the filesystem rejects it, use a private local
+directory and verify the copy on the destination medium afterwards.
+The test cannot prevent later failures such as device removal.
 
 ### Reconstruct or issue a sheet
 

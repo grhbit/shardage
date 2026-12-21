@@ -4,6 +4,10 @@ Shardage backs up a master passphrase for offline recovery using
 [age](https://github.com/FiloSottile/age) and SLIP-39. By default, anyone
 with **`master.age` and any two of the three sheets** can recover the passphrase.
 
+| Select a sheet | Copy the words onto paper |
+| :---: | :---: |
+| ![Seal menu with sheet 1 checked and sheet 2 selected](docs/seal.png) | ![Sheet 2 of 3 with 33 demo words in numbered columns](docs/paper.png) |
+
 Store the sheets in separate locations. Back up your database and any
 independent key file separately. Shardage backs up only the passphrase.
 

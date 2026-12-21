@@ -1,6 +1,6 @@
 use super::Result;
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
-use slip39::{Mnemonic, wordlist};
+use shardage::{Mnemonic, wordlist};
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use zeroize::Zeroizing;
@@ -57,7 +57,7 @@ impl Set {
         Ok(())
     }
 
-    pub fn accept(&mut self, mut line: Mnemonic) -> slip39::Result<()> {
+    pub fn accept(&mut self, mut line: Mnemonic) -> shardage::Result<()> {
         line.make_ascii_lowercase();
         let mut words = line.split_whitespace();
         let mut header = [""; 4];
@@ -67,7 +67,7 @@ impl Set {
         if words.count() != 33 - header.len() {
             return Err("Expected 33 words");
         }
-        let required = slip39::single_group_threshold(&line)?;
+        let required = shardage::single_group_threshold(&line)?;
         self.check_header(&header).map_err(|(reason, _)| reason)?;
         self.threshold = required.into();
         self.lines.push(line);
@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn retry_preserves_checked_shares() {
-        let shares = slip39::split(&[42; 32], b"", 1, &[(3, 5)], 1)
+        let shares = shardage::split(&[42; 32], b"", 1, &[(3, 5)], 1)
             .unwrap()
             .remove(0);
         let mut set = Set::default();

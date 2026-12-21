@@ -1,4 +1,4 @@
-use slip39::{combine, split};
+use shardage::{combine, split};
 
 #[test]
 fn trezor_vectors() {
@@ -70,7 +70,7 @@ fn uppercase_and_recovery_limits() {
     let shares = split(&secret, b"", 1, &[(1, 1)], 1).unwrap();
     let line = shares[0][0].to_ascii_uppercase();
     assert_eq!(
-        slip39::combine_with_limit(&[&line], b"", 0).unwrap_err(),
+        shardage::combine_with_limit(&[&line], b"", 0).unwrap_err(),
         "iteration exponent exceeds recovery limit"
     );
     assert_eq!(combine(&[line], b"").unwrap().as_slice(), secret);
@@ -93,7 +93,7 @@ fn derive_reproduces_each_missing_sheet() {
                 .take(k as usize)
                 .map(|(_, s)| s.as_str())
                 .collect();
-            let restored = slip39::derive(&lines, missing as u8 + 1).unwrap();
+            let restored = shardage::derive(&lines, missing as u8 + 1).unwrap();
             assert!(restored == sheets[missing]);
         }
     }
@@ -103,14 +103,14 @@ fn derive_reproduces_each_missing_sheet() {
 fn derive_rejects_bad_inputs() {
     let sheets = split(&[7; 32], b"", 1, &[(2, 4)], 0).unwrap().remove(0);
     let a = sheets[0].as_str();
-    assert!(slip39::derive(&[a, a], 3).is_err());
-    assert!(slip39::derive(&[a], 3).is_err());
+    assert!(shardage::derive(&[a, a], 3).is_err());
+    assert!(shardage::derive(&[a], 3).is_err());
     for number in [0, 1, 4, 17] {
-        assert!(slip39::derive(&[a, sheets[3].as_str()], number).is_err());
+        assert!(shardage::derive(&[a, sheets[3].as_str()], number).is_err());
     }
-    assert!(slip39::derive(&[a, "invalid"], 3).is_err());
+    assert!(shardage::derive(&[a, "invalid"], 3).is_err());
     assert!(
-        slip39::derive(
+        shardage::derive(
             &sheets[..3].iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             4
         )
@@ -123,8 +123,8 @@ fn additional_members_keep_the_threshold() {
     let sheets = split(&[7; 32], b"", 1, &[(2, 3)], 0).unwrap().remove(0);
     let pair = [sheets[0].as_str(), sheets[2].as_str()];
     for number in [15, 16] {
-        let new = slip39::derive(&pair, number).unwrap();
-        assert_eq!(slip39::sheet_number(&new).unwrap(), number);
+        let new = shardage::derive(&pair, number).unwrap();
+        assert_eq!(shardage::sheet_number(&new).unwrap(), number);
         assert!(combine(&[pair[0], new.as_str()], b"").unwrap().as_slice() == [7; 32]);
         assert!(combine(&[new.as_str()], b"").is_err());
     }

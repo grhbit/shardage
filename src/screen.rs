@@ -7,7 +7,7 @@ use crossterm::{
     style::{Color, ResetColor, SetForegroundColor as Ink},
     terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
-use slip39::Mnemonic;
+use shardage::Mnemonic;
 use std::io::{self, Write};
 
 // A screen change must never re-enable echo while the user can type ahead.
@@ -558,7 +558,7 @@ pub fn input(
     set: &crate::entry::Set,
     expected: Option<&super::SheetCheck>,
     retry: Option<&str>,
-) -> Result<slip39::Mnemonic> {
+) -> Result<shardage::Mnemonic> {
     check_cancelled()?;
     let screen = Screen::enter()?;
     // Reuse the active alternate screen so the input editor keeps its state.

@@ -5,7 +5,7 @@ use export::{Destination, save_sheet, sheet_destination};
 mod entry;
 mod screen;
 use age::{scrypt, secrecy::SecretString};
-use slip39::{Bytes, Mnemonic};
+use shardage::{Bytes, Mnemonic};
 use std::{
     fs::File,
     io::{self, IsTerminal, Read, Write},
@@ -291,7 +291,7 @@ fn read_key(console: &mut impl Console, verify: bool, paths: &[PathBuf]) -> Resu
         paths,
     )?;
     let lines: Vec<_> = set.lines.iter().map(|s| s.as_str()).collect();
-    Ok(slip39::combine(&lines, b"")?)
+    Ok(shardage::combine(&lines, b"")?)
 }
 
 fn reseal(console: &mut impl Console, path: &Path, paths: &[PathBuf]) -> Result<()> {
@@ -314,14 +314,14 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()>
     let mut key = Zeroizing::new([0u8; 32]);
     getrandom::fill(&mut *key).map_err(|_| "OS randomness unavailable")?;
     let ciphertext = encrypt_checked(&text, key.as_slice())?;
-    let groups = slip39::split(key.as_slice(), b"", 1, &[(k, n)], 1)?;
+    let groups = shardage::split(key.as_slice(), b"", 1, &[(k, n)], 1)?;
     let copies = &groups[0];
     // Test each generated share in a rotating quorum without enumerating C(n,k) combinations.
     for start in 0..if k == n { 1 } else { copies.len() } {
         let quorum: Vec<_> = (0..usize::from(k))
             .map(|i| copies[(start + i) % copies.len()].as_str())
             .collect();
-        let recovered = slip39::combine(&quorum, b"")?;
+        let recovered = shardage::combine(&quorum, b"")?;
         check(&recovered, key.as_slice())?;
     }
     drop(key);
@@ -424,10 +424,10 @@ fn derive(console: &mut impl Console, paths: &[PathBuf]) -> Result<()> {
     let lines: Vec<_> = set.lines.iter().map(|s| s.as_str()).collect();
     let mut status = vec![Status::default(); 16];
     for line in &lines {
-        status[usize::from(slip39::sheet_number(line)? - 1)].provided = true;
+        status[usize::from(shardage::sheet_number(line)? - 1)].provided = true;
     }
     manage(console, set.threshold, status, None, |i| {
-        Ok(slip39::derive(&lines, (i + 1) as u8)?)
+        Ok(shardage::derive(&lines, (i + 1) as u8)?)
     })?;
     Ok(())
 }
@@ -600,7 +600,7 @@ mod tests {
 
     #[test]
     fn sampling() -> Result<()> {
-        let line = slip39::wordlist()[..33].join(" ");
+        let line = shardage::wordlist()[..33].join(" ");
         for _ in 0..100 {
             let spot = SheetCheck::new(&line, 1, Some(3), false)?;
             assert_eq!(spot.positions.len(), 4);

@@ -352,7 +352,7 @@ Keep these instructions with the ciphertext. The formats are standard.
 
 ## Development
 
-The CLI is named `shardage`. The Rust library is named `slip39`.
+The CLI and Rust library are both named `shardage`.
 
 ```sh
 cargo test --release --locked

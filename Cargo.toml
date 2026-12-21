@@ -3,8 +3,22 @@ name = "shardage"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
+description = "Back up and recover a master passphrase offline with age encryption and SLIP-39 secret sharing"
+repository = "https://github.com/grhbit/shardage"
+readme = "README.md"
 license = "MIT"
-publish = false
+keywords = ["age", "slip39", "secret-sharing", "passphrase", "backup"]
+categories = ["command-line-utilities", "cryptography"]
+include = [
+    "/src/**/*.rs",
+    "/src/wordlist.txt",
+    "/tests/*.rs",
+    "/tests/terminal.py",
+    "/tests/vectors.json",
+    "/README.md",
+    "/LICENSE",
+    "/LICENSE-SatoshiLabs",
+]
 
 [dependencies]
 zeroize = "1"

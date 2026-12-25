@@ -133,8 +133,8 @@ pub(super) fn read(
                 many => write!(row, "  {} matches", many.len())?,
             }
         }
-        // All prompts, prefixes and dictionary entries are ASCII.
-        write!(out, "\r\x1b[2K{}", &row[..row.len().min(columns)])?;
+        // String precision truncates at a character boundary.
+        write!(out, "\r\x1b[2K{:.columns$}", row.as_str())?;
         out.flush()?;
         let key = match crate::screen::next_event()? {
             Event::Resize(width, _) => {

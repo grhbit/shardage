@@ -312,9 +312,15 @@ fn publish(pending: tempfile::NamedTempFile, path: &Path, ciphertext: &[u8]) -> 
     screen::check_cancelled()?;
     pending.persist_noclobber(path)?;
     #[cfg(unix)]
-    File::open(parent_dir(path))
-        .and_then(|dir| sync_directory(&dir))
-        .map_err(|e| format!("Backup created, but directory sync failed: {e}"))?;
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        File::options()
+            .read(true)
+            .custom_flags(rustix::fs::OFlags::DIRECTORY.bits() as i32)
+            .open(parent_dir(path))
+            .and_then(|dir| sync_directory(&dir))
+            .map_err(|e| format!("Backup created, but directory sync failed: {e}"))?;
+    }
     Ok(())
 }
 
@@ -690,6 +696,20 @@ mod tests {
             );
             assert!(user.printed.is_empty());
         }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publish_through_symlinked_parent() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(dir.path(), &alias)?;
+        let path = alias.join("backup.age");
+        let mut pending = prepare_backup(&path)?;
+        pending.write_all(b"example")?;
+        publish(pending, &path, b"example")?;
+        assert_eq!(std::fs::read(dir.path().join("backup.age"))?, b"example");
         Ok(())
     }
 

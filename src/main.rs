@@ -324,11 +324,15 @@ fn publish(pending: tempfile::NamedTempFile, path: &Path, ciphertext: &[u8]) -> 
     Ok(())
 }
 
-fn read_key(console: &mut impl Console, verify: bool, paths: &[PathBuf]) -> Result<Bytes> {
+fn read_key(
+    console: &mut impl Console,
+    purpose: entry::Purpose,
+    paths: &[PathBuf],
+) -> Result<Bytes> {
     let set = read_shares(
         console,
         entry::Set {
-            verify,
+            purpose,
             ..Default::default()
         },
         paths,
@@ -340,7 +344,7 @@ fn read_key(console: &mut impl Console, verify: bool, paths: &[PathBuf]) -> Resu
 fn reseal(console: &mut impl Console, path: &Path, paths: &[PathBuf]) -> Result<()> {
     let mut pending = prepare_backup(path)?;
     console.show("Reusing the sheet key. The original passphrase cannot be checked.")?;
-    let key = read_key(console, false, paths)?;
+    let key = read_key(console, entry::Purpose::Reseal, paths)?;
     let text = confirmed_text(console)?;
     let ciphertext = encrypt_checked(&text, &key)?;
     drop(text);
@@ -471,7 +475,7 @@ fn derive(console: &mut impl Console, paths: &[PathBuf]) -> Result<()> {
     let set = read_shares(
         console,
         entry::Set {
-            deriving: true,
+            purpose: entry::Purpose::Derive,
             ..Default::default()
         },
         paths,
@@ -500,7 +504,12 @@ fn recover(console: &mut impl Console, path: &Path, verify: bool, paths: &[PathB
     if !decoder.is_scrypt() {
         return Err("expected a passphrase-encrypted age backup".into());
     }
-    let key = read_key(console, verify, paths)?;
+    let purpose = if verify {
+        entry::Purpose::Verify
+    } else {
+        entry::Purpose::Open
+    };
+    let key = read_key(console, purpose, paths)?;
     let recovered = decrypt(decoder, &key)?;
     drop(key);
     screen::check_cancelled()?;

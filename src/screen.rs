@@ -621,10 +621,14 @@ pub fn input(
             } else {
                 "SPOT CHECK  /  4 random words from paper"
             }
-        } else if set.verify {
-            "VERIFY  /  Enter all 33 words"
         } else {
-            "RECOVER  /  Enter all 33 words"
+            use crate::entry::Purpose;
+            match set.purpose {
+                Purpose::Open => "RECOVER  /  Enter all 33 words",
+                Purpose::Verify => "VERIFY  /  Enter all 33 words",
+                Purpose::Reseal => "RESEAL  /  Enter all 33 words",
+                Purpose::Derive => "DERIVE  /  Enter all 33 words",
+            }
         };
         write!(out, "  SHARDAGE    {title}\r\n\r\n")?;
         write!(

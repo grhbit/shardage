@@ -22,12 +22,20 @@ fn word(prefix: &str) -> Option<&'static str> {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Purpose {
+    #[default]
+    Open,
+    Verify,
+    Reseal,
+    Derive,
+}
+
 #[derive(Default)]
 pub(super) struct Set {
     pub lines: Vec<Mnemonic>,
     pub threshold: usize,
-    pub verify: bool,
-    pub deriving: bool,
+    pub purpose: Purpose,
 }
 impl Set {
     fn check_header(&self, words: &[&str]) -> std::result::Result<(), (&'static str, usize)> {
@@ -64,7 +72,7 @@ impl Set {
             return Err(("Expected a single group", 3));
         }
         let required = (fourth & 15) + 1;
-        if self.deriving && !(2..16).contains(&required) {
+        if self.purpose == Purpose::Derive && !(2..16).contains(&required) {
             return Err(("Derive requires a threshold of 2-15", 3));
         }
         if self.threshold != 0 && self.threshold != required {
@@ -245,7 +253,7 @@ mod tests {
         let w = wordlist();
         let set = Set::default();
         let derive = Set {
-            deriving: true,
+            purpose: Purpose::Derive,
             ..Default::default()
         };
         for i in 0..16 {

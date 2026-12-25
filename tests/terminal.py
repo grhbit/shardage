@@ -345,6 +345,7 @@ def seal(path, strict, collision=False, skip_last=False):
 
 def recover(path, sheets, early):
     app = Session("derive")
+    app.until(b"DERIVE  /")
     for i in (2, 0):
         app.until(b"01/33")
         app.line(b" ".join(sheets[i]))

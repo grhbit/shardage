@@ -106,6 +106,7 @@ pub(super) fn read(
 ) -> Result<Mnemonic> {
     let mut selected = Zeroizing::new([0u16; 33]);
     let total = expected.map_or(33, |check| check.positions.len());
+    let mut announced_threshold = None;
     let mut pos = 0;
     let mut prefix = Mnemonic::new(String::with_capacity(9));
     let mut message = "";
@@ -220,7 +221,8 @@ pub(super) fn read(
                         continue;
                     }
                     let needed = (selected[3] & 15) + 1;
-                    if set.lines.is_empty() {
+                    if set.lines.is_empty() && announced_threshold != Some(needed) {
+                        announced_threshold = Some(needed);
                         write!(
                             out,
                             "\r\x1b[2KHeader: {needed} required (pending checksum)\r\n"

@@ -457,9 +457,22 @@ if __name__ == "__main__":
         assert Path(path).read_bytes().startswith(b"age-encryption.org/v1")
         Path(path).unlink()
         app = Session("reseal", path)
-        for i in (0, 1):
-            app.until(b"01/33")
-            app.line(b" ".join(sheets[i]))
+        app.until(b"RESEAL  /")
+        app.until(b"01/33")
+        app.send(b" ".join(sheets[0][:4]) + b" ")
+        assert b"Header: 2 required" in app.until(b"05/33")
+        for word, expected in [(sheets[0][3], None), (b"academic", 1), (sheets[0][3], 2)]:
+            app.send(b"\x1b[D")
+            app.until(b"04/33")
+            app.send(word + b" ")
+            output = app.until(b"05/33")
+            if expected is None:
+                assert b"Header:" not in output
+            else:
+                assert f"Header: {expected} required".encode() in output
+        app.line(b" ".join(sheets[0][4:]))
+        app.until(b"01/33")
+        app.line(b" ".join(sheets[1]))
         app.until(b"Master passphrase: ")
         app.line(TEXT)
         assert TEXT not in app.until(b"Repeat master passphrase: ")

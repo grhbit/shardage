@@ -1,8 +1,38 @@
 [tools]
-rust = { version = "latest", targets = ["x86_64-unknown-linux-musl"] }
+rust = "stable"
+
+[vars]
+release_rust = "1.101.0"
+release_cmd = '''cargo +{{vars.release_rust}} build --release --locked --config "profile.release.trim-paths='object'"'''
 
 [tasks.release]
 description = "Build release with remapped source paths"
-run = '''
-cargo build --release --locked --config "profile.release.trim-paths='object'" "$@"
-'''
+run = "{{vars.release_cmd}}"
+
+[tasks.install-release-target]
+hide = true
+run = "rustup target add --toolchain {{vars.release_rust}}"
+
+[tasks."release:linux:x86_64"]
+depends = [["install-release-target", "x86_64-unknown-linux-musl"]]
+run = "{{vars.release_cmd}} --target x86_64-unknown-linux-musl"
+
+[tasks."release:linux:aarch64"]
+depends = [["install-release-target", "aarch64-unknown-linux-musl"]]
+run = "{{vars.release_cmd}} --target aarch64-unknown-linux-musl"
+
+[tasks."release:macos:x86_64"]
+depends = [["install-release-target", "x86_64-apple-darwin"]]
+run = "{{vars.release_cmd}} --target x86_64-apple-darwin"
+
+[tasks."release:macos:aarch64"]
+depends = [["install-release-target", "aarch64-apple-darwin"]]
+run = "{{vars.release_cmd}} --target aarch64-apple-darwin"
+
+[tasks."release:windows:x86_64"]
+depends = [["install-release-target", "x86_64-pc-windows-msvc"]]
+run = "{{vars.release_cmd}} --target x86_64-pc-windows-msvc"
+
+[tasks."release:windows:aarch64"]
+depends = [["install-release-target", "aarch64-pc-windows-msvc"]]
+run = "{{vars.release_cmd}} --target aarch64-pc-windows-msvc"

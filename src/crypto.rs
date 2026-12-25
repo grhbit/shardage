@@ -90,7 +90,8 @@ fn digest(key: &[u8], secret: &[u8]) -> Zeroizing<[u8; 4]> {
     let mut mac = Prf::new_from_slice(key).expect("HMAC accepts any key length");
     mac.update(secret);
     let mut tag = Zeroizing::new([0; 4]);
-    tag.copy_from_slice(&mac.finalize().into_bytes()[..4]);
+    let digest: Zeroizing<[u8; 32]> = Zeroizing::new(mac.finalize().into_bytes().into());
+    tag.copy_from_slice(&digest[..4]);
     tag
 }
 

@@ -1,4 +1,4 @@
-[target.x86_64-unknown-linux-musl]
+[target.'cfg(all(target_os = "linux", target_env = "musl"))']
 linker = "rust-lld"
 rustflags = [
     "-C", "link-arg=-z",
@@ -6,15 +6,7 @@ rustflags = [
     "-C", "link-arg=--fatal-warnings",
 ]
 
-[target.aarch64-unknown-linux-musl]
-linker = "rust-lld"
-rustflags = [
-    "-C", "link-arg=-z",
-    "-C", "link-arg=separate-code",
-    "-C", "link-arg=--fatal-warnings",
-]
-
-[target.x86_64-pc-windows-msvc]
+[target.'cfg(all(target_os = "windows", target_env = "msvc"))']
 rustflags = [
     "-C", "control-flow-guard=yes",
     "-C", "target-feature=+crt-static",

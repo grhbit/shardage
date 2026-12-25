@@ -172,9 +172,9 @@ pub(super) fn read(
             }
             KeyCode::Char(c)
                 if c.is_ascii_alphabetic()
-                    && !key
-                        .modifiers
-                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                    && !key.modifiers.intersects(
+                        KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                    ) =>
             {
                 if prefix.len() < 9 {
                     prefix.push(c.to_ascii_lowercase());

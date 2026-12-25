@@ -244,7 +244,7 @@ pub(super) fn export(
         if key.code == KeyCode::Esc {
             return Ok(false);
         }
-        if !fits {
+        if !fits || matches!(key.code, KeyCode::Modifier(_)) {
             continue;
         }
         error.clear();
@@ -252,7 +252,7 @@ pub(super) fn export(
             continue;
         }
         if let Some(dest) = review.take() {
-            if matches!(key.code, KeyCode::Char('y' | 'Y')) && key.kind == KeyEventKind::Press {
+            if confirmed(key) {
                 check_cancelled()?;
                 match super::save_sheet(&dest, words) {
                     Ok(()) => return Ok(true),
@@ -291,6 +291,12 @@ pub(super) fn export(
             _ => {}
         }
     }
+}
+
+fn confirmed(key: event::KeyEvent) -> bool {
+    key.kind == KeyEventKind::Press
+        && matches!(key.code, KeyCode::Char('y' | 'Y'))
+        && KeyModifiers::SHIFT.contains(key.modifiers)
 }
 
 pub(super) fn menu(
@@ -407,19 +413,19 @@ pub(super) fn menu(
         {
             return Err("cancelled".into());
         }
-        if !fits {
+        if !fits || matches!(key.code, KeyCode::Modifier(_)) {
             continue;
         }
         message = "";
         match mode {
             Mode::Save => {
-                if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+                if confirmed(key) {
                     return Ok(Choice::Finish);
                 }
                 mode = Mode::Browse;
             }
             Mode::Confirm => {
-                if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+                if confirmed(key) {
                     return if sealing {
                         Err("cancelled".into())
                     } else {
@@ -667,4 +673,25 @@ pub fn reveal(text: &str) -> Result<()> {
             Action::Resize => page = 0,
         }
     }
+}
+
+#[test]
+fn confirmation_requires_unmodified_or_shifted_press() {
+    let yes = |mods| event::KeyEvent::new(KeyCode::Char('Y'), mods);
+    assert!(confirmed(yes(KeyModifiers::SHIFT)));
+    assert!(confirmed(event::KeyEvent::new(
+        KeyCode::Char('y'),
+        KeyModifiers::NONE
+    )));
+    for modifier in [
+        KeyModifiers::CONTROL,
+        KeyModifiers::ALT,
+        KeyModifiers::SUPER,
+    ] {
+        assert!(!confirmed(yes(modifier | KeyModifiers::SHIFT)));
+    }
+    assert!(!confirmed(event::KeyEvent {
+        kind: KeyEventKind::Repeat,
+        ..yes(KeyModifiers::NONE)
+    }));
 }

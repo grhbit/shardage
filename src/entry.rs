@@ -151,7 +151,7 @@ pub(super) fn read(
         match key.code {
             KeyCode::Esc if expected.is_some() => return Ok(Mnemonic::default()),
             KeyCode::Esc => return Err("cancelled".into()),
-            KeyCode::Char('c' | 'd') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            _ if crate::screen::is_interrupt(key) => {
                 return Err("cancelled".into());
             }
             KeyCode::F(2) if key.kind == KeyEventKind::Press => {

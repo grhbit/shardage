@@ -95,6 +95,20 @@ impl Drop for PasswordMode {
     }
 }
 
+fn control_shortcut(modifiers: KeyModifiers) -> bool {
+    modifiers.difference(KeyModifiers::SHIFT) == KeyModifiers::CONTROL
+}
+
+pub(super) fn is_interrupt(key: event::KeyEvent) -> bool {
+    matches!(key.code, KeyCode::Char('c' | 'C' | 'd' | 'D')) && control_shortcut(key.modifiers)
+}
+
+fn password_modifiers(modifiers: KeyModifiers, windows: bool) -> bool {
+    // Windows reports AltGr as Ctrl+Alt, including for shifted characters.
+    let mods = modifiers.difference(KeyModifiers::SHIFT);
+    mods.is_empty() || (windows && mods == (KeyModifiers::CONTROL | KeyModifiers::ALT))
+}
+
 pub fn password(prompt: &str) -> Result<Mnemonic> {
     let _guard = PasswordMode;
     execute!(io::stderr(), event::EnableBracketedPaste)?;
@@ -121,7 +135,7 @@ pub fn password(prompt: &str) -> Result<Mnemonic> {
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => match key.code {
                 KeyCode::Esc => return Err("cancelled".into()),
-                KeyCode::Char('c' | 'd') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                _ if is_interrupt(key) => {
                     return Err("cancelled".into());
                 }
                 KeyCode::Enter => return Ok(text),
@@ -132,10 +146,7 @@ pub fn password(prompt: &str) -> Result<Mnemonic> {
                     return Err("tabs are not allowed in a passphrase".into());
                 }
                 KeyCode::Char(c)
-                    if !c.is_control()
-                        && !key.modifiers.intersects(
-                            KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
-                        ) =>
+                    if !c.is_control() && password_modifiers(key.modifiers, cfg!(windows)) =>
                 {
                     if text.len() + c.len_utf8() > MAX_TEXT {
                         return Err("passphrase exceeds 4096 UTF-8 bytes".into());
@@ -169,7 +180,7 @@ fn wait() -> io::Result<Action> {
                 KeyCode::Left => return Ok(Action::Previous),
                 KeyCode::Right => return Ok(Action::Next),
                 KeyCode::Esc => return Ok(Action::Cancel),
-                KeyCode::Char('c' | 'd') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                _ if is_interrupt(key) => {
                     return Ok(Action::Interrupt);
                 }
                 _ => {}
@@ -236,9 +247,7 @@ pub(super) fn export(
             Event::Key(k) if k.kind != KeyEventKind::Release => k,
             _ => continue,
         };
-        if matches!(key.code, KeyCode::Char('c' | 'd'))
-            && key.modifiers.contains(KeyModifiers::CONTROL)
-        {
+        if is_interrupt(key) {
             return Err("cancelled".into());
         }
         if key.code == KeyCode::Esc {
@@ -292,7 +301,7 @@ pub(super) fn export(
             KeyCode::Backspace => {
                 path.pop();
             }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => path.clear(),
+            KeyCode::Char('u' | 'U') if control_shortcut(key.modifiers) => path.clear(),
             KeyCode::Char(c)
                 if !c.is_control()
                     && !key.modifiers.intersects(
@@ -421,9 +430,7 @@ pub(super) fn menu(
             Event::Key(k) if k.kind == KeyEventKind::Press => k,
             _ => continue,
         };
-        if matches!(key.code, KeyCode::Char('c' | 'd'))
-            && key.modifiers.contains(KeyModifiers::CONTROL)
-        {
+        if is_interrupt(key) {
             return Err("cancelled".into());
         }
         if !fits || matches!(key.code, KeyCode::Modifier(_)) {
@@ -707,4 +714,24 @@ fn confirmation_requires_unmodified_or_shifted_press() {
         kind: KeyEventKind::Repeat,
         ..yes(KeyModifiers::NONE)
     }));
+}
+
+#[test]
+fn distinguish_control_shortcuts_from_altgr() {
+    let ctrl = KeyModifiers::CONTROL;
+    let altgr = ctrl | KeyModifiers::ALT;
+    for shift in [KeyModifiers::NONE, KeyModifiers::SHIFT] {
+        for c in ['c', 'C', 'd', 'D'] {
+            let key = |mods| event::KeyEvent::new(KeyCode::Char(c), mods | shift);
+            assert!(is_interrupt(key(ctrl)));
+            assert!(!is_interrupt(key(altgr)));
+        }
+        assert!(password_modifiers(altgr | shift, true));
+        assert!(!password_modifiers(altgr | shift, false));
+        assert!(!password_modifiers(ctrl | shift, true));
+        assert!(!password_modifiers(
+            altgr | KeyModifiers::SUPER | shift,
+            true
+        ));
+    }
 }

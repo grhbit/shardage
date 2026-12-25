@@ -6,20 +6,8 @@ pub(super) struct Destination {
 }
 
 pub(super) fn sheet_destination(path: &Path, reserved: Option<&Path>) -> Result<Destination> {
-    let name = path.file_name().ok_or("expected a filename")?;
-    if !path
-        .as_os_str()
-        .as_encoded_bytes()
-        .ends_with(name.as_encoded_bytes())
-    {
-        return Err("expected a filename, not a directory".into());
-    }
-    let parent = |p: &Path| {
-        p.parent()
-            .filter(|d| !d.as_os_str().is_empty())
-            .unwrap_or(Path::new("."))
-            .canonicalize()
-    };
+    let name = super::filename(path)?;
+    let parent = |p: &Path| super::parent_dir(p).canonicalize();
     let directory = parent(path)?;
     if let Some(target) = reserved
         && target
@@ -41,14 +29,23 @@ pub(super) fn sheet_destination(path: &Path, reserved: Option<&Path>) -> Result<
     })
 }
 
-pub(super) fn save_sheet(dest: &Destination, words: &str) -> Result<()> {
+// Once the file itself is synced, directory sync errors are durability warnings.
+pub(super) fn save_sheet(dest: &Destination, words: &str) -> Result<Option<io::Error>> {
+    save_with_sync(dest, words, super::sync_directory)
+}
+
+fn save_with_sync(
+    dest: &Destination,
+    words: &str,
+    sync: impl FnOnce(&File) -> io::Result<()>,
+) -> Result<Option<io::Error>> {
     let mut file = create(dest)?;
     // Write directly to the selected medium. Never stage plaintext elsewhere.
     file.write_all(words.as_bytes())
         .and_then(|()| file.write_all(b"\n"))
         .and_then(|()| file.sync_all())
-        .map_err(|_| "write failed; check for a partial file")?;
-    Ok(())
+        .map_err(|e| format!("write failed; check for a partial file: {e}"))?;
+    Ok(sync(&dest.directory).err())
 }
 
 fn pin(directory: &Path) -> Result<File> {
@@ -98,11 +95,22 @@ mod tests {
     }
 
     #[test]
+    fn directory_sync_failure_preserves_completed_export() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("sheet.txt");
+        let dest = sheet_destination(&path, None)?;
+        let warning = save_with_sync(&dest, "example", |_| Err(io::Error::other("sync fault")))?;
+        assert_eq!(warning.unwrap().to_string(), "sync fault");
+        assert_eq!(std::fs::read(&path)?, b"example\n");
+        Ok(())
+    }
+
+    #[test]
     fn export_uses_reviewed_directory() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("sheet 1.txt");
         let dest = sheet_destination(&path, None)?;
-        save_sheet(&dest, "example")?;
+        assert!(save_sheet(&dest, "example")?.is_none());
         assert_eq!(std::fs::read(&path)?, b"example\n");
         Ok(())
     }

@@ -223,20 +223,48 @@ fn policy(value: &str) -> Result<(u8, u8)> {
     Ok((k, n))
 }
 
-fn prepare_backup(path: &Path) -> Result<tempfile::NamedTempFile> {
-    if path.file_name().is_none() {
-        return Err("expected a destination filename".into());
+fn filename(path: &Path) -> Result<&std::ffi::OsStr> {
+    let name = path.file_name().ok_or("expected a filename")?;
+    if !path
+        .as_os_str()
+        .as_encoded_bytes()
+        .ends_with(name.as_encoded_bytes())
+    {
+        return Err("expected a filename, not a directory".into());
     }
+    Ok(name)
+}
+
+fn parent_dir(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+#[cfg(unix)]
+fn sync_directory(directory: &File) -> io::Result<()> {
+    match directory.sync_all() {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
+            ) =>
+        {
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+fn prepare_backup(path: &Path) -> Result<tempfile::NamedTempFile> {
+    filename(path)?;
     // Reject existing names, including dangling symlinks, before asking for secrets.
     match path.symlink_metadata() {
         Ok(_) => return Err("destination already exists".into()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let parent = parent_dir(path);
     // Creating a temporary file alone does not test no-clobber publication.
     let probe = tempfile::tempdir_in(parent)?;
     tempfile::NamedTempFile::new_in(probe.path())?
@@ -278,6 +306,10 @@ fn publish(pending: tempfile::NamedTempFile, path: &Path, ciphertext: &[u8]) -> 
     }
     screen::check_cancelled()?;
     pending.persist_noclobber(path)?;
+    #[cfg(unix)]
+    File::open(parent_dir(path))
+        .and_then(|dir| sync_directory(&dir))
+        .map_err(|e| format!("Backup created, but directory sync failed: {e}"))?;
     Ok(())
 }
 

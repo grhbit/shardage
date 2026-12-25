@@ -255,7 +255,20 @@ pub(super) fn export(
             if confirmed(key) {
                 check_cancelled()?;
                 match super::save_sheet(&dest, words) {
-                    Ok(()) => return Ok(true),
+                    Ok(None) => return Ok(true),
+                    Ok(Some(e)) => loop {
+                        screen.clear()?;
+                        write!(
+                            out,
+                            "Sheet {index} saved, but directory sync failed.\r\n{e}\r\nVerify the file before relying on it.\r\n[Enter] Back"
+                        )?;
+                        out.flush()?;
+                        match wait()? {
+                            Action::Continue | Action::Cancel => return Ok(true),
+                            Action::Interrupt => return Err("cancelled".into()),
+                            _ => continue,
+                        }
+                    },
                     Err(e) => error = format!("Save failed: {e}"),
                 }
             }

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 EXE = str(Path(__file__).resolve().parents[1] / "target/release/shardage")
-TEXT = "  Hello 세상!  ".encode()
+TEXT = "  Hello 세상!\u200b  ".encode()
 
 
 class Session:
@@ -434,9 +434,12 @@ def recover(path, sheets, early):
     app.until(b"Accepted 1/2")
     app.until(b"01/33")
     app.line(b" ".join(sheets[2]))
+    app.until(b"Bidi or invisible characters")
     app.until(b"|" + TEXT + b"|")
     app.send(b"\x1bOR")  # F3
-    app.until(TEXT.hex(" ").encode())
+    app.until(b"Left/Right to page")
+    dump = app.until(b"[F3] Text").removesuffix(b"[F3] Text")
+    assert bytes.fromhex(dump.decode("ascii")) == TEXT
     app.send(b"\x1bOR")
     app.until(b"|" + TEXT + b"|")
     app.line(b"")

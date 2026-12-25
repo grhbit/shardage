@@ -190,10 +190,11 @@ fn wait() -> io::Result<Action> {
     }
 }
 
-#[cfg(unix)]
-fn unsafe_path_char(c: char) -> bool {
+fn ambiguous_display_char(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        || matches!(c,
+        '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' |
+        '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
 #[cfg(unix)]
@@ -244,7 +245,7 @@ pub(super) fn export(
             Event::Paste(value) if fits && review.is_none() && !rejected => {
                 if value.contains(char::REPLACEMENT_CHARACTER)
                     || value.len() > MAX_PATH_BYTES - path.len()
-                    || value.chars().any(unsafe_path_char)
+                    || value.chars().any(ambiguous_display_char)
                 {
                     rejected = true;
                     error = "Invalid or oversized path. Press Ctrl+U to reset.".into();
@@ -309,7 +310,7 @@ pub(super) fn export(
                         if dest
                             .path
                             .to_str()
-                            .is_some_and(|s| !s.chars().any(unsafe_path_char)) =>
+                            .is_some_and(|s| !s.chars().any(ambiguous_display_char)) =>
                     {
                         review = Some(dest)
                     }
@@ -327,7 +328,7 @@ pub(super) fn export(
                         KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
                     ) =>
             {
-                if unsafe_path_char(c) || c.len_utf8() > MAX_PATH_BYTES - path.len() {
+                if ambiguous_display_char(c) || c.len_utf8() > MAX_PATH_BYTES - path.len() {
                     rejected = true;
                     error = "Invalid or oversized path. Press Ctrl+U to reset.".into();
                 } else {
@@ -675,6 +676,7 @@ pub fn input(
 pub fn reveal(text: &str) -> Result<()> {
     check_cancelled()?;
     let screen = Screen::enter()?;
+    let warn = text.chars().any(ambiguous_display_char);
     let mut hex_view = false;
     let mut page: usize = 0;
     loop {
@@ -714,7 +716,10 @@ pub fn reveal(text: &str) -> Result<()> {
                 "PASSPHRASE   {} UTF-8 bytes   Inside | |\r\n\r\n",
                 text.len()
             )?;
-            if cells > usize::from(width - 1) * usize::from(height - 5) {
+            if warn {
+                write!(out, "Bidi or invisible characters. Check F3 hex.\r\n")?;
+            }
+            if cells > usize::from(width - 1) * usize::from(height - 5 - u16::from(warn)) {
                 write!(out, "Enlarge terminal or press F3 for exact bytes.")?;
             } else {
                 write!(out, "|{text}|")?;

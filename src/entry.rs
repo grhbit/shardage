@@ -27,6 +27,7 @@ pub(super) struct Set {
     pub lines: Vec<Mnemonic>,
     pub threshold: usize,
     pub verify: bool,
+    pub deriving: bool,
 }
 impl Set {
     fn check_header(&self, words: &[&str]) -> std::result::Result<(), (&'static str, usize)> {
@@ -50,7 +51,22 @@ impl Set {
         let fourth = wordlist()
             .binary_search(&words[3])
             .map_err(|_| ("Unknown word", 3))?;
+        let second = wordlist()
+            .binary_search(&words[1])
+            .map_err(|_| ("Unknown word", 1))?;
+        if second & 15 > usize::from(shardage::DEFAULT_MAX_EXPONENT) {
+            return Err(("Unsupported exponent", 1));
+        }
+        if words[2] != wordlist()[0] {
+            return Err(("Expected a single group", 2));
+        }
+        if fourth >> 8 != 0 {
+            return Err(("Expected a single group", 3));
+        }
         let required = (fourth & 15) + 1;
+        if self.deriving && !(2..16).contains(&required) {
+            return Err(("Derive requires a threshold of 2-15", 3));
+        }
         if self.threshold != 0 && self.threshold != required {
             return Err(("Different threshold", 3));
         }
@@ -223,6 +239,34 @@ pub(super) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn early_header_limits() {
+        let w = wordlist();
+        let set = Set::default();
+        let derive = Set {
+            deriving: true,
+            ..Default::default()
+        };
+        for i in 0..16 {
+            let header = [w[0], w[0], w[0], w[i]];
+            assert!(set.check_header(&header).is_ok());
+            let result = derive.check_header(&header);
+            assert_eq!(result.is_ok(), (1..15).contains(&i));
+            if let Err((message, _)) = result {
+                assert!(message.is_ascii());
+            }
+        }
+        assert!(set.check_header(&[w[0], w[6], w[0], w[1]]).is_err());
+        assert_eq!(
+            set.check_header(&[w[0], w[0], w[1], w[1]]),
+            Err(("Expected a single group", 2))
+        );
+        assert_eq!(
+            set.check_header(&[w[0], w[0], w[0], w[257]]),
+            Err(("Expected a single group", 3))
+        );
+    }
 
     #[test]
     fn only_unique_prefixes_resolve() {

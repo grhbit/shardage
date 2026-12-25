@@ -420,7 +420,14 @@ fn read_shares(
 }
 
 fn derive(console: &mut impl Console, paths: &[PathBuf]) -> Result<()> {
-    let set = read_shares(console, entry::Set::default(), paths)?;
+    let set = read_shares(
+        console,
+        entry::Set {
+            deriving: true,
+            ..Default::default()
+        },
+        paths,
+    )?;
     let lines: Vec<_> = set.lines.iter().map(|s| s.as_str()).collect();
     let mut status = vec![Status::default(); 16];
     for line in &lines {

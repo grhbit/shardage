@@ -261,6 +261,24 @@ def test_interrupts(directory):
         assert not os.listdir(directory)
 
 
+def test_invalid_inputs(directory):
+    with tempfile.TemporaryDirectory(dir=directory) as root:
+        fifo = Path(root) / "pipe"
+        os.mkfifo(fifo)
+        invalid = Path(root) / "invalid"
+        invalid.write_bytes(b"not an age backup")
+        for command, path in [
+            ("seal", "-h"), ("open", "-x"),
+            ("seal", root + "/backup.age/"),
+            ("open", fifo), ("verify", invalid),
+        ]:
+            app = Session(command, path)
+            output = app.until(b"shardage:")
+            assert b"Master passphrase:" not in output
+            assert b"Enter all 33 words" not in output
+            app.finish(False)
+
+
 def test_missing_parent(directory):
     app = Session("seal", os.path.join(directory, "missing", "test.age"))
     output = app.until(b"shardage:")
@@ -422,6 +440,7 @@ def recover(path, sheets, early):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
+        test_invalid_inputs(directory)
         test_missing_parent(directory)
         test_cancel(directory)
         test_interrupts(directory)

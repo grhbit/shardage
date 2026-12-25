@@ -110,17 +110,19 @@ fn password(key: &[u8]) -> SecretString {
     SecretString::from(hex::encode(key))
 }
 
-fn decrypt(ciphertext: &[u8], key: &[u8]) -> Result<Mnemonic> {
+fn decrypt(decoder: age::Decryptor<&[u8]>, key: &[u8]) -> Result<Mnemonic> {
     let mut identity = scrypt::Identity::new(password(key));
     identity.set_max_work_factor(WORK_FACTOR);
-    let decoder = age::Decryptor::new_buffered(ciphertext)?;
     let mut stream = decoder.decrypt(std::iter::once(&identity as &dyn age::Identity))?;
     // Read to authenticated EOF before revealing any text.
     let mut bytes = Bytes::new(Vec::with_capacity(MAX_FILE));
     stream.read_to_end(&mut bytes)?;
     let text = std::str::from_utf8(&bytes)?;
     validate(text)?;
-    Ok(Mnemonic::new(text.to_owned()))
+    // Validate before transferring ownership out of the wiping buffer.
+    Ok(Mnemonic::new(String::from_utf8(std::mem::take(
+        &mut *bytes,
+    ))?))
 }
 
 struct SheetCheck<'a> {
@@ -289,7 +291,10 @@ fn encrypt_checked(text: &str, key: &[u8]) -> Result<Vec<u8>> {
     recipient.set_work_factor(WORK_FACTOR);
     let ciphertext = age::encrypt(&recipient, text.as_bytes())?;
     drop(recipient);
-    check(decrypt(&ciphertext, key)?.as_bytes(), text.as_bytes())?;
+    check(
+        decrypt(age::Decryptor::new_buffered(ciphertext.as_slice())?, key)?.as_bytes(),
+        text.as_bytes(),
+    )?;
 
     Ok(ciphertext)
 }
@@ -380,7 +385,7 @@ fn seal(console: &mut impl Console, path: &Path, (k, n): (u8, u8)) -> Result<()>
     })
 }
 
-fn load_share(path: &Path) -> Result<Mnemonic> {
+fn open_regular(path: &Path) -> Result<File> {
     let mut options = File::options();
     options.read(true);
     #[cfg(unix)]
@@ -393,6 +398,11 @@ fn load_share(path: &Path) -> Result<Mnemonic> {
     if !file.metadata()?.is_file() {
         return Err("expected a regular file".into());
     }
+    Ok(file)
+}
+
+fn load_share(path: &Path) -> Result<Mnemonic> {
+    let file = open_regular(path)?;
     let mut text = Mnemonic::new(String::with_capacity(MAX_FILE + 1));
     file.take(MAX_FILE as u64 + 1).read_to_string(&mut text)?;
     if text.len() > MAX_FILE {
@@ -474,14 +484,15 @@ fn derive(console: &mut impl Console, paths: &[PathBuf]) -> Result<()> {
 fn recover(console: &mut impl Console, path: &Path, verify: bool, paths: &[PathBuf]) -> Result<()> {
     // A swapped file argument can put a plaintext share in this buffer.
     let mut ciphertext = Bytes::new(Vec::with_capacity(MAX_FILE + 1));
-    File::open(path)?
+    open_regular(path)?
         .take((MAX_FILE + 1) as u64)
         .read_to_end(&mut ciphertext)?;
     if ciphertext.len() > MAX_FILE {
         return Err("backup too large".into());
     }
+    let decoder = age::Decryptor::new_buffered(ciphertext.as_slice())?;
     let key = read_key(console, verify, paths)?;
-    let recovered = decrypt(&ciphertext, &key)?;
+    let recovered = decrypt(decoder, &key)?;
     drop(key);
     screen::check_cancelled()?;
     if verify {
@@ -529,7 +540,7 @@ fn run() -> Result<()> {
                 .filter(|p| !p.is_empty() && !p.as_encoded_bytes().starts_with(b"-"))
                 .ok_or("expected a file path after --share")?;
             shares.push(PathBuf::from(path));
-        } else if command == "derive" || arg.as_encoded_bytes().starts_with(b"--") {
+        } else if command == "derive" || arg.as_encoded_bytes().starts_with(b"-") {
             return Err(HELP.into());
         } else if file.is_none() {
             file = Some(arg);

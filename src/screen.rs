@@ -339,10 +339,14 @@ pub(super) fn export(
     }
 }
 
+fn menu_modifiers(modifiers: KeyModifiers) -> bool {
+    KeyModifiers::SHIFT.contains(modifiers)
+}
+
 fn confirmed(key: event::KeyEvent) -> bool {
     key.kind == KeyEventKind::Press
         && matches!(key.code, KeyCode::Char('y' | 'Y'))
-        && KeyModifiers::SHIFT.contains(key.modifiers)
+        && menu_modifiers(key.modifiers)
 }
 
 pub(super) fn menu(
@@ -480,8 +484,12 @@ pub(super) fn menu(
             }
             Mode::Check => match key.code {
                 KeyCode::Esc => mode = Mode::Browse,
-                KeyCode::Char('4') => return Ok(Choice::Check(selected, false)),
-                KeyCode::Char('a' | 'A') => return Ok(Choice::Check(selected, true)),
+                KeyCode::Char('4') if menu_modifiers(key.modifiers) => {
+                    return Ok(Choice::Check(selected, false));
+                }
+                KeyCode::Char('a' | 'A') if menu_modifiers(key.modifiers) => {
+                    return Ok(Choice::Check(selected, true));
+                }
                 _ => {}
             },
             Mode::Browse => match key.code {
@@ -517,7 +525,11 @@ pub(super) fn menu(
                         }
                     }
                 }
-                KeyCode::Char(c) if c.is_ascii_digit() && digits.len() < 3 => digits.push(c),
+                KeyCode::Char(c)
+                    if menu_modifiers(key.modifiers) && c.is_ascii_digit() && digits.len() < 3 =>
+                {
+                    digits.push(c)
+                }
                 KeyCode::Backspace => {
                     digits.pop();
                 }

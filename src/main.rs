@@ -491,6 +491,9 @@ fn recover(console: &mut impl Console, path: &Path, verify: bool, paths: &[PathB
         return Err("backup too large".into());
     }
     let decoder = age::Decryptor::new_buffered(ciphertext.as_slice())?;
+    if !decoder.is_scrypt() {
+        return Err("expected a passphrase-encrypted age backup".into());
+    }
     let key = read_key(console, verify, paths)?;
     let recovered = decrypt(decoder, &key)?;
     drop(key);
@@ -670,6 +673,24 @@ mod tests {
         for invalid in ["1/3", "0/1", "4/3", "2/17", "3", "2/3/4"] {
             assert!(policy(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn reject_recipient_backup_before_prompting() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("recipient.age");
+        let recipient = age::pq::Identity::generate().to_public();
+        std::fs::write(&path, age::encrypt(&recipient, b"example")?)?;
+        let mut user = Script::default();
+        for verify in [false, true] {
+            let err = recover(&mut user, &path, verify, &[]).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "expected a passphrase-encrypted age backup"
+            );
+            assert!(user.printed.is_empty());
+        }
+        Ok(())
     }
 
     #[test]

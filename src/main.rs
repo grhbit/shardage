@@ -675,8 +675,8 @@ mod tests {
     #[test]
     fn backup_lifecycle() -> Result<()> {
         const TEXT: &str = "  테스트, sample phrase!  ";
-        let path =
-            std::env::temp_dir().join(format!("shardage-{:x}.age", getrandom::u64().unwrap()));
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("backup.age");
         let mut user = Script::default();
         user.answers.extend([TEXT.into(), "different".into()]);
         assert!(seal(&mut user, &path, (2, 3)).is_err());

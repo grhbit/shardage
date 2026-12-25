@@ -158,9 +158,14 @@ def test_exports(directory):
     alias.symlink_to(directory, target_is_directory=True)
     app.send(F4)
     app.until(b"Destination filename")
+    for invalid in ["bad\u202ename".encode(), b"x" * 4097]:
+        app.send(b"\x1b[200~" + invalid + b"\x1b[201~")
+        app.until(b"Press Ctrl+U to reset.")
+        app.send(b"\x15")
+        app.until(b"Destination filename")
     app.line(os.fsencode(os.path.relpath(alias / restored.name)))
     app.until(b"Absolute destination:")
-    assert os.fsencode(restored.resolve()) in app.until(b"[y/N]")
+    assert b"|" + os.fsencode(restored.resolve()) + b"|" in app.until(b"[y/N]")
     alias.unlink()
     other = Path(directory) / "other"
     other.mkdir()

@@ -191,6 +191,12 @@ fn wait() -> io::Result<Action> {
 }
 
 #[cfg(unix)]
+fn unsafe_path_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+#[cfg(unix)]
 pub(super) fn export(
     index: usize,
     words: &str,
@@ -200,7 +206,9 @@ pub(super) fn export(
     let mut out = io::stderr();
     let _guard = PasswordMode;
     execute!(out, event::EnableBracketedPaste)?;
+    const MAX_PATH_BYTES: usize = 4096;
     let mut path = String::new();
+    let mut rejected = false;
     let mut review: Option<super::Destination> = None;
     let mut error = String::new();
     loop {
@@ -213,11 +221,11 @@ pub(super) fn export(
         } else if let Some(dest) = &review {
             let display = dest.path.to_string_lossy();
             // Allow for double-width characters. Never confirm a scrolled-off path.
-            visible = display.len() <= usize::from(width - 1) * usize::from(height - 12);
+            visible = display.len() + 2 <= usize::from(width - 1) * usize::from(height - 12);
             if visible {
                 write!(
                     out,
-                    "SHARDAGE    REVIEW SHEET {index}\r\n\r\nAbsolute destination:\r\n{display}\r\n\r\nNew file only   |   33 words   |   Plaintext\r\nThis file remains even if you cancel later.\r\n\r\n[N] Edit path   [Esc] Back\r\nWrite plaintext sheet {index}? [y/N]"
+                    "SHARDAGE    REVIEW SHEET {index}\r\n\r\nAbsolute destination:\r\n|{display}|\r\n\r\nNew file only   |   33 words   |   Plaintext\r\nThis file remains even if you cancel later.\r\n\r\n[N] Edit path   [Esc] Back\r\nWrite plaintext sheet {index}? [y/N]"
                 )?;
             } else {
                 write!(
@@ -228,16 +236,18 @@ pub(super) fn export(
         } else {
             write!(
                 out,
-                "SHARDAGE    SAVE SHEET {index}\r\n\r\nPlaintext. Keep separate from other sheets.\r\n\r\nDestination filename (literal path):\r\n{path}\r\n\r\n[Enter] Review   [Ctrl+U] Clear   [Esc] Back\r\n{error}"
+                "SHARDAGE    SAVE SHEET {index}\r\n\r\nPlaintext. Keep separate from other sheets.\r\n\r\nDestination filename (literal path):\r\n|{path}|\r\n\r\n[Enter] Review   [Ctrl+U] Clear   [Esc] Back\r\n{error}"
             )?;
         }
         out.flush()?;
         let key = match next_event()? {
-            Event::Paste(value) if fits && review.is_none() => {
+            Event::Paste(value) if fits && review.is_none() && !rejected => {
                 if value.contains(char::REPLACEMENT_CHARACTER)
-                    || value.chars().any(char::is_control)
+                    || value.len() > MAX_PATH_BYTES - path.len()
+                    || value.chars().any(unsafe_path_char)
                 {
-                    error = "Invalid paste. Enter a single path.".into();
+                    rejected = true;
+                    error = "Invalid or oversized path. Press Ctrl+U to reset.".into();
                 } else {
                     error.clear();
                     path.push_str(&value);
@@ -254,6 +264,15 @@ pub(super) fn export(
             return Ok(false);
         }
         if !fits || matches!(key.code, KeyCode::Modifier(_)) {
+            continue;
+        }
+        // Never offer a truncated or filtered path for confirmation.
+        if rejected {
+            if matches!(key.code, KeyCode::Char('u' | 'U')) && control_shortcut(key.modifiers) {
+                rejected = false;
+                path.clear();
+                error.clear();
+            }
             continue;
         }
         error.clear();
@@ -290,7 +309,7 @@ pub(super) fn export(
                         if dest
                             .path
                             .to_str()
-                            .is_some_and(|s| !s.chars().any(char::is_control)) =>
+                            .is_some_and(|s| !s.chars().any(unsafe_path_char)) =>
                     {
                         review = Some(dest)
                     }
@@ -308,7 +327,12 @@ pub(super) fn export(
                         KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
                     ) =>
             {
-                path.push(c)
+                if unsafe_path_char(c) || c.len_utf8() > MAX_PATH_BYTES - path.len() {
+                    rejected = true;
+                    error = "Invalid or oversized path. Press Ctrl+U to reset.".into();
+                } else {
+                    path.push(c);
+                }
             }
             _ => {}
         }

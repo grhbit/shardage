@@ -4,11 +4,5 @@ rust = { version = "latest", targets = ["x86_64-unknown-linux-musl"] }
 [tasks.release]
 description = "Build release with remapped source paths"
 run = '''
-cargo build --release --locked \
-  --config "target.'cfg(all())'.rustflags=[
-    '--remap-path-prefix=$HOME=/home',
-    '--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo',
-    '--remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup',
-    '--remap-path-prefix=$PWD=/src'
-  ]" "$@"
+cargo build --release --locked --config "profile.release.trim-paths='object'" "$@"
 '''

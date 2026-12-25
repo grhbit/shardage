@@ -233,8 +233,12 @@ sheets on disk. Keep trusted sheets if you plan to use `reseal`. Otherwise
 discard them.
 
 1. Press **F4** and enter a literal path including the directory. Shell
-   expansion is unavailable. **Ctrl+U** clears the path. **Esc** returns to the menu.
+   expansion is unavailable. Input is limited to 4096 UTF-8 bytes. Control
+   characters, bidirectional controls and selected invisible characters are
+   rejected. After invalid or oversized input, press **Ctrl+U** to clear the
+   path and resume editing. **Esc** returns to the menu.
 2. Press **Enter** to review the absolute path with parent symlinks resolved.
+   The bars around the path make trailing spaces visible.
    Press **Y** to write or **N** to edit. If the directory identity changes,
    review the destination again.
 

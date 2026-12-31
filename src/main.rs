@@ -22,6 +22,7 @@ shardage verify FILE [-s PATH]...   Test shares against the original passphrase 
 shardage derive [-s PATH]...        Reconstruct or issue a sheet (1-16)
 shardage open FILE [-s PATH]...     Reveal the recovered passphrase on this terminal
 
+  -V, --version      Print the shardage version and exit.
   -s, --share PATH   Read one 33-word share per file; enter remaining shares manually.
 
 Use a private terminal. Disable recording and terminal logging.
@@ -533,6 +534,13 @@ fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let command = args.next().unwrap_or_default();
     let command = command.to_str().ok_or(HELP)?;
+    if matches!(command, "-V" | "--version") {
+        if args.next().is_some() {
+            return Err(HELP.into());
+        }
+        println!("shardage {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     if matches!(command, "" | "help" | "-h" | "--help") {
         println!("{HELP}");
         return Ok(());

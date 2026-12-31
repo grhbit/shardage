@@ -8,6 +8,16 @@ fn help_and_private_terminal_requirement() {
             .output()
             .unwrap()
     };
+    for flag in ["-V", "--version"] {
+        let result = run(&[flag]);
+        assert!(result.status.success());
+        assert_eq!(
+            result.stdout,
+            concat!("shardage ", env!("CARGO_PKG_VERSION"), "\n").as_bytes()
+        );
+        assert!(result.stderr.is_empty());
+    }
+    assert!(!run(&["--version", "unexpected"]).status.success());
     let help = run(&["--help"]);
     assert!(help.status.success());
     let help = String::from_utf8(help.stdout).unwrap();

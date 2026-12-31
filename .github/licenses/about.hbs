@@ -1,0 +1,16 @@
+shardage and third-party licenses
+{{#each licenses}}
+{{#if (or source_path (eq id "Apache-2.0"))}}
+
+========================================================================
+{{#each used_by}}
+{{crate.name}} {{crate.version}}
+{{/each}}
+
+{{{text}}}
+{{else}}
+{{#each used_by}}
+Missing license text for {{crate.name}} {{crate.version}} ({{../id}})
+{{/each}}
+{{/if}}
+{{/each}}

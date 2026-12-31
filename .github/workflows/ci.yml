@@ -29,7 +29,7 @@ jobs:
       - name: Install minimum supported Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 
-      - run: cargo check --locked
+      - run: cargo check --locked --all-targets
 
   quality:
     name: Formatting and Clippy

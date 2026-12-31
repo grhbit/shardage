@@ -107,6 +107,20 @@ Practice with a disposable passphrase first.
 | [`reseal`](#reuse-existing-sheets) | Retry a failed save with existing sheets | Known passphrase and enough shares |
 | [`derive`](#restore-a-damaged-sheet) | Restore a damaged or unreadable sheet | K other shares from the same set |
 
+### Printable recovery sheets
+
+Print the blank PDF on A4 paper and cut along the dashed lines before
+copying any words. Use one card per share and store the cards separately.
+
+| Template | Cards per page | What to write |
+| --- | ---: | --- |
+| [Full words](docs/sheet.pdf) | 2 | Each complete word, one letter per box |
+| [Compact](docs/sheet-compact.pdf) | 4 | The first four letters of each word |
+
+Four letters uniquely identify each word in the SLIP-39 word list. Treat
+compact cards as carefully as full-word cards. Shardage accepts prefixes
+during interactive entry. [Share files](#load-shares-from-files) require full words.
+
 ### 1. Create a backup
 
 ```sh
@@ -122,11 +136,14 @@ instead. Each run creates a fresh key and a new set of sheets.
    nonblank UTF-8 line of up to 4096 bytes without control characters.
    Spaces count. Tab, Esc or Ctrl+C cancels input.
 2. In the [sheet menu](#sheet-menu), press **Enter** to show a sheet.
-   Copy all 33 words down the numbered columns onto a separate sheet of
-   paper. Label it with the sheet number, filename, backup version and K/N.
-   Each share records K but omits N.
+   Copy all 33 entries down the columns (1–11, 12–22, 23–33).
+   Give every card in the set the same **Label** to identify the backup
+   (for example, its filename and version). Record the **Sheet No.** and **Threshold**
+   (K, the number of shares needed for recovery). For a 2/3 backup, write
+   `2` under **Threshold**.
 3. Hide the sheet, press **F2**, then **A** to check all 33 words against
-   your copy. Repeat for every sheet. On Unix you can also
+   your copy. Fill in **Date verified** after the full check passes.
+   Repeat for every sheet. On Unix you can also
    [save a sheet to a file](#save-a-sheet-to-a-file-unix-only).
 4. Press **F3** to finish and save the encrypted file.
 
@@ -369,6 +386,9 @@ cargo clippy --locked --all-targets -- -D warnings
 
 On macOS and Linux, run `python3 tests/terminal.py` after the release build
 to exercise the interactive CLI with synthetic data (Python 3.11+).
+
+Run `mise run sheet` to regenerate both printable PDFs from
+[the Typst template](docs/sheet.typ).
 
 ### Rust library
 
